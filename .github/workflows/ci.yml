@@ -171,7 +171,7 @@ jobs:
             # digest it with the other sources, and leave `.lake` out of each source list; none of them parses it.
             -g '!crates/lean-rs-host/Cargo.toml' -g '!templates/shipped-lean-crate/Cargo.toml'
             -g '!crates/lean-rs-host/src/host/shim_sources.rs'
-            -g '!scripts/check_package_docsrs.py'
+            -g '!scripts/check_package_docsrs.py' -g '!scripts/with_bindings.py'
             -g '!templates/shipped-lean-crate/build.rs' -g '!templates/shipped-lean-crate/src/support/deployment.rs'
           )
           status=0

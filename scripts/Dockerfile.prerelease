@@ -59,7 +59,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
 #                                cargo-install from source here.
 #   ca-certificates, curl, git — bootstrap for rustup + elan + cargo deps
 #   python3                    — scripts/check_package_docsrs.py
-#   jq                         — scripts/test-all-toolchains.sh fallback path
 #   golang-go                  — installs actionlint via `go install`
 #   libgcc-s1, libstdc++6      — runtime libs Lean's shared runtime needs
 #                                (LD_PRELOAD target on the nextest gate)
@@ -76,7 +75,6 @@ RUN apt-get update \
         curl \
         git \
         golang-go \
-        jq \
         libc6-dev \
         libgcc-s1 \
         libssl-dev \
@@ -97,17 +95,13 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
     | sh -s -- -y --profile minimal --default-toolchain "${RUST_CHANNEL}" \
         --component rustfmt --component clippy --component rust-src
 
-# Keep nightly + rust-src for the existing ABI fuzz gate.
-RUN /root/.cargo/bin/rustup toolchain install nightly --profile minimal \
-        --component rust-src
-
 # Public-API baselines require this exact rustdoc/tool pair. Keep both pins
 # in lockstep with ci.yml, release.yml, and scripts/prerelease.sh.
 RUN /root/.cargo/bin/rustup toolchain install nightly-2026-06-18 --profile minimal
 RUN /root/.cargo/bin/cargo install --locked --version 0.52.0 cargo-public-api
 
 # Other workspace tools the verify job uses.
-RUN /root/.cargo/bin/cargo install --locked cargo-nextest cargo-fuzz
+RUN /root/.cargo/bin/cargo install --locked cargo-nextest
 
 # Install the pinned Lean toolchain for the native prerelease gates.
 RUN curl --proto '=https' --tlsv1.2 -sSf \
@@ -127,7 +121,6 @@ RUN cargo --version \
  && lean --version \
  && cargo nextest --version \
  && cargo +nightly-2026-06-18 public-api --version \
- && cargo fuzz --version \
  && actionlint --version \
  && python3 --version
 

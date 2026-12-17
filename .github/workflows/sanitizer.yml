@@ -52,117 +52,34 @@ jobs:
           prefix=$(scripts/lean-release-prefix.sh "${{ env.LEAN_VERSION_HEAD }}")
           printf 'LEAN_SYSROOT=%s\n' "$prefix" >> "$GITHUB_ENV"
 
-      - name: Build Lake packages
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - name: Prepare qualified worker fixtures
         run: |
-          (cd crates/lean-rs/shims/lean-rs-interop-shims && lake build)
-          (cd crates/lean-rs-host/shims/lean-rs-interop-shims && lake -R -KleanRsGeneratedShims=true build)
-          (cd crates/lean-rs-host/shims/lean-rs-host-shims && lake build)
+          set -euo pipefail
+          chmod 700 fixtures/lean
           (cd fixtures/lean && lake build)
-          (cd fixtures/interop-shims && lake build)
+          # Qualification runs Cargo offline for both the worker and fixture app.
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path fixtures/metadata-qualification/app/Cargo.toml
+          selection=$(python3 -B scripts/qualify_metadata.py broken-import --emit-host-selection --run-typed --workspace-shims)
+          printf '%s\n' "$selection" | grep '^LEAN_RS_TEST_ORDINARY_HOST_SHIMS=' >> "$GITHUB_ENV"
 
       - name: Loader regression suite
+        env:
+          LD_PRELOAD: /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+          NEXTEST_TEST_THREADS: "1"
         run: |
-          cargo +nightly test --manifest-path host/Cargo.toml -p lean-rs-worker-child \
-            --test loader_regressions -- --nocapture --test-threads=1
+          python3 -B scripts/qualify_metadata.py workspace-tests \
+            'package(=lean-rs-worker-child) & binary(=loader_regressions)'
 
-      - name: ASan Rust-only helper tests
+      - name: ASan for the link-free host contract and worker protocol
         env:
           RUSTFLAGS: "-Z sanitizer=address -Cdebug-assertions=on"
           RUSTDOCFLAGS: "-Z sanitizer=address"
         run: |
-          cargo +nightly test -p lean-toolchain --target x86_64-unknown-linux-gnu \
-            -- --test-threads=1
-
-      - name: In-process Lean ASan compatibility note
-        run: |
-          echo "::notice::In-process Lean runtime tests are not ASan-instrumented in CI. Lean's shared runtime is uninstrumented and currently crashes Linux ASan before producing actionable Rust diagnostics. Loader regressions, normal workspace tests, worker containment tests, and release/manual ABI fuzzing remain the gates for those paths."
-
-  miri:
-    name: Miri (pure-Rust FFI boundary)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Install Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: miri, rust-src
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: miri-${{ env.LEAN_VERSION_HEAD }}
-
-      - name: Install elan + Lean ${{ env.LEAN_VERSION_HEAD }}
-        run: |
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain leanprover/lean4:v${{ env.LEAN_VERSION_HEAD }}
-          "$HOME/.elan/bin/elan" toolchain install "leanprover/lean4:v${{ env.LEAN_VERSION_HEAD }}"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-
-      - name: Export LEAN_SYSROOT
-        # `lean-rs-sys/build.rs` reads `lean.h` from the sysroot to compute the
-        # header digest. Miri never executes the Lean runtime, so no Lake build
-        # and no `LD_LIBRARY_PATH` are needed—the `leanshared` link directive is
-        # ignored under Miri.
-        run: |
-          prefix=$(scripts/lean-release-prefix.sh "${{ env.LEAN_VERSION_HEAD }}")
-          printf 'LEAN_SYSROOT=%s\n' "$prefix" >> "$GITHUB_ENV"
-
-      - name: cargo miri setup
-        run: cargo +nightly miri setup
-
-      - name: Miri on lean-rs-sys pure-Rust boundary
-        # Validates `AtomicI32::from_ptr`, `o.cast::<LeanObjectRepr>()`, and
-        # field-offset provenance in the refcount mirror / header reads. The
-        # FFI-touching tests gate themselves out via `#[cfg_attr(miri, ignore)]`.
-        # Strict provenance is intentionally NOT enabled: Lean's scalar encoding
-        # (`lean_box`) is an int-to-pointer cast by ABI.
-        env:
-          MIRIFLAGS: "-Zmiri-tree-borrows"
-        run: cargo +nightly miri test -p lean-rs-sys
-
-  fuzz:
-    name: ABI fuzz smoke
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Install Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rust-src
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: sanitizer-fuzz-${{ env.LEAN_VERSION_HEAD }}
-
-      - name: Install elan + Lean ${{ env.LEAN_VERSION_HEAD }}
-        run: |
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain leanprover/lean4:v${{ env.LEAN_VERSION_HEAD }}
-          "$HOME/.elan/bin/elan" toolchain install "leanprover/lean4:v${{ env.LEAN_VERSION_HEAD }}"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-
-      - name: Export LEAN_SYSROOT
-        run: |
-          prefix=$(scripts/lean-release-prefix.sh "${{ env.LEAN_VERSION_HEAD }}")
-          printf 'LEAN_SYSROOT=%s\n' "$prefix" >> "$GITHUB_ENV"
-
-      - name: Build Lake packages
-        run: |
-          (cd crates/lean-rs/shims/lean-rs-interop-shims && lake build)
-          (cd fixtures/lean && lake build)
-
-      - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz --locked
-
-      - name: Run ABI fuzz smoke
-        working-directory: crates/lean-rs/fuzz
-        # See release.yml for the rationale behind disabling LSan via
-        # `ASAN_OPTIONS=detect_leaks=0`: LSan flags Lean's intentional
-        # runtime non-cleanup as leaks at process exit, which is
-        # orthogonal to the ABI-decode coverage this gate is for.
-        env:
-          ASAN_OPTIONS: detect_leaks=0
-        run: cargo +nightly fuzz run abi_decode -- -runs=200000 -max_total_time=120
+          cargo +nightly test -p lean-rs-host-contract -p lean-rs-worker-protocol \
+            --target x86_64-unknown-linux-gnu -- --test-threads=1

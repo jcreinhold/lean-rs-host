@@ -14,24 +14,25 @@
 //! exact wording and whitespace drift across platforms and toolchain
 //! versions (different on-disk `$RUST/core/src` line wraps, different
 //! note-position heuristics between Linux and macOS), so the suite runs
-//! only when `RUN_TRYBUILD=host` is set. The pinned `compile-fail` CI job
+//! only when `RUN_TRYBUILD=1` is set. The pinned `compile-fail` CI job
 //! sets it on a single OS + the repo's pinned stable toolchain, so the
 //! snapshots are stable there; the type markers plus consumer `cargo
 //! check` remain the enforcement everywhere else. Regenerate after a
 //! refactor or toolchain bump with:
 //!
 //! ```sh
-//! RUSTC_WRAPPER="$PWD/scripts/trybuild-linked-fixture-rustc.sh" TRYBUILD=overwrite RUN_TRYBUILD=host \
-//!   cargo test --manifest-path host/Cargo.toml -p lean-rs-host --test compile_fail_surface
+//! TRYBUILD=overwrite RUN_TRYBUILD=1 \
+//!   cargo test -p lean-rs-host --test compile_fail_surface
 //! ```
 
 #[test]
 fn surface_invariants_are_enforced_by_the_type_system() {
     if std::env::var_os("RUN_TRYBUILD").is_none() {
-        eprintln!("skipping trybuild snapshot test; see the compile-fail CI job for the host wrapper and flags");
+        eprintln!("skipping trybuild snapshot test; see the compile-fail CI job for the required flags");
         return;
     }
     let t = trybuild::TestCases::new();
+    t.compile_fail("tests/compile_fail/abi_*.rs");
     t.compile_fail("tests/compile_fail/handle_outlives_runtime.rs");
     t.compile_fail("tests/compile_fail/runtime_is_not_send_or_sync.rs");
     t.compile_fail("tests/compile_fail/session_outlives_capabilities.rs");

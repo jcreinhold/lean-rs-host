@@ -9,12 +9,13 @@ version = "0.1.0"
 [workspace]
 
 [dependencies]
-lean-rs = { path = "../../../crates/lean-rs" }
+lean-rs = { default-features = false, version = "0.17.0" }
 lean-rs-host = { path = "../../../crates/lean-rs-host" }
+lean-rs-host-contract = { path = "../../../crates/lean-rs-host-contract" }
 lean-rs-host-native = { path = "../../../crates/lean-rs-host-native" }
 lean-rs-worker-child = { path = "../../../crates/lean-rs-worker-child", optional = true }
 lean-rs-worker-protocol = { path = "../../../crates/lean-rs-worker-protocol" }
-lean-toolchain = { path = "../../../crates/lean-toolchain" }
+lean-toolchain = { default-features = false, version = "0.17.0" }
 libc = "0.2"
 rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }

@@ -1,4 +1,5 @@
 #![cfg(feature = "admitted")]
+use lean_rs_host_native::module::HostImportOptions;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -297,17 +298,17 @@ impl Record {
                 == Ok("elaboration_and_kernel_adapter_match_status_shape")
     }
 
-    fn interop_builder_imports(&self, names: &[String], options: &lean_rs::module::HostImportOptions) -> Option<R<()>> {
+    fn interop_builder_imports(&self, names: &[String], options: &HostImportOptions) -> Option<R<()>> {
         if !self.typed_session || !self.interop || self.broken_import {
             return None;
         }
-        let default = lean_rs::module::HostImportOptions::default();
+        let default = HostImportOptions::default();
         let allowed = match std::env::var("LEAN_RS_METADATA_INTEROP_CASE").as_deref() {
             Ok("session_import_profile_reaches_child_import") => {
                 names == [MODULE]
                     && (*options == default
                         || *options
-                            == lean_rs::module::HostImportOptions {
+                            == HostImportOptions {
                                 import_all: true,
                                 ..default
                             })
@@ -317,12 +318,7 @@ impl Record {
         Some(require(allowed, "wrong sealed interop builder import or profile"))
     }
 
-    pub fn check_order(
-        &self,
-        paths: &[String],
-        names: &[String],
-        options: &lean_rs::module::HostImportOptions,
-    ) -> R<()> {
+    pub fn check_order(&self, paths: &[String], names: &[String], options: &HostImportOptions) -> R<()> {
         let expected: &[&str] = if self.broken_import {
             &["Demo.Broken"]
         } else if self.typed_session && !self.interop {

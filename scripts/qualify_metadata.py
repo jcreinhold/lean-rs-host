@@ -17,7 +17,6 @@ from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 
 SDK = Path(__file__).resolve().parents[1]
-HOST_MANIFEST = "host/Cargo.toml"
 APP = SDK / "fixtures/metadata-qualification/app"
 TARGET = SDK / "target"
 STATE_LOCK = TARGET / "metadata-qualification/.ordinary.lock"
@@ -723,8 +722,6 @@ def run_worker_tests(run, *targets, selection):
             "cargo",
             "nextest",
             "run",
-            "--manifest-path",
-            HOST_MANIFEST,
             "--locked",
             "--offline",
             "-j1",
@@ -845,19 +842,6 @@ def shim_cargo_patch():
     return f"patch.{json.dumps((SDK / host).as_uri())}.lean-rs-host.path={json.dumps(str(shim_package_root() / host))}"
 
 
-def copy_host_manifest(src, dst):
-    # Keep workspace inheritance anchored in the checkout when relocating the host.
-    workspace = os.path.relpath((SDK / HOST_MANIFEST).parent, dst.parent)
-    source = src.read_text().replace(
-        'workspace = "../../host"', f"workspace = {json.dumps(workspace)}", 1
-    )
-    require(
-        tomllib.loads(source)["package"].get("workspace") == workspace,
-        "unexpected host workspace",
-    )
-    dst.write_text(source)
-
-
 def prepare_shim_package(release, reference=None):
     root = shim_package_root()
     require(
@@ -893,9 +877,11 @@ def prepare_shim_package(release, reference=None):
             f"invalid shim package input: {src}",
         )
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if rel == host / "Cargo.toml":
-            copy_host_manifest(src, dst)
-        elif rel.is_relative_to(host) and not rel.is_relative_to(host / "shims"):
+        if (
+            rel.is_relative_to(host)
+            and rel != host / "Cargo.toml"
+            and not rel.is_relative_to(host / "shims")
+        ):
             # Cargo needs the same Rust sources with a fixture-owned CARGO_MANIFEST_DIR.
             dst.symlink_to(src)
         else:
@@ -1061,7 +1047,7 @@ def verify_provider(image_pins):
             image.resolve(strict=True) == image
             and (identity.st_dev, identity.st_ino) == (dev, inode)
             and digest(image) == sha256,
-            f"a build changed a verified shim image: {image}",
+            f"a build changed a verified image: {image}",
         )
 
 
@@ -1158,6 +1144,45 @@ def prepare_workspace_template(root):
     )
 
 
+def scalar_image(fixture):
+    native = "dylib" if platform.system() == "Darwin" else "so"
+    return fixture / ".lake/build/lib" / f"liblean__rs__fixture_LeanRsFixture.{native}"
+
+
+def scalar_inputs(fixture, pin):
+    dev, ino, sha256 = pin
+    return {
+        "LEAN_RS_TEST_SCALAR_PRIVATE_JOB": "1",
+        "LEAN_RS_TEST_SCALAR_FIXTURE": json.dumps([str(fixture), dev, ino]),
+        "LEAN_RS_PROFILE_FIXTURE_SHA256": sha256,
+    }
+
+
+def workspace_scalar_inputs(root):
+    # Reuse the image admitted for the direct-host comparison in the typed run.
+    fixture = SDK / "fixtures/lean"
+    owner = fixture.stat()
+    require(
+        fixture.resolve(strict=True) == fixture
+        and owner.st_uid == os.geteuid()
+        and stat.S_IMODE(owner.st_mode) == 0o700,
+        "workspace scalar fixture is not private and job-owned",
+    )
+    image = scalar_image(fixture)
+    require(
+        image.is_file() and image.stat().st_size <= 1024**3,
+        "invalid workspace scalar image",
+    )
+    note = root / "workspace-scalar.json"
+    with open(note, "rb", opener=open_regular_no_follow) as stream:
+        data = stream.read(257)
+    require(len(data) <= 256, "workspace scalar selection exceeds its bound")
+    pin = json.loads(data)
+    require(isinstance(pin, list) and len(pin) == 3, "invalid scalar selection")
+    verify_provider([(image, *pin)])
+    return scalar_inputs(fixture, pin)
+
+
 def workspace_tests(expression):
     # The named qualifier published this selection only after its workers closed.
     root = shim_package_root()
@@ -1166,23 +1191,27 @@ def workspace_tests(expression):
         owner = checked_package_owner(root, selection)
         # A later invocation must not retry or remove a package left by an interrupted workspace run.
         (root / "workspace-running").mkdir(mode=0o700)
+        scalar = workspace_scalar_inputs(root)
         prepare_workspace_template(root)
-        # Only the host workspace contains tests completed by the qualifier.
-        nextest = ["cargo", "nextest", "run", "--workspace", "--profile", "ci"]
-        for command in (
-            nextest,
-            [*nextest, "--manifest-path", HOST_MANIFEST, "-E", expression],
-        ):
-            result = subprocess.run(
-                command,
-                cwd=SDK,
-                env={**os.environ, "LEAN_RS_TEST_PRIVATE_SHIPPED_TEMPLATE": "1"},
-                check=False,
-            )
-            if result.returncode:
-                # Keep the package when the test run cannot certify closure.
-                raise SystemExit(result.returncode)
-            checked_package_owner(root, selection)
+        result = subprocess.run(
+            [
+                "cargo",
+                "nextest",
+                "run",
+                "--workspace",
+                "--profile",
+                "ci",
+                "-E",
+                expression,
+            ],
+            cwd=SDK,
+            env={**os.environ, **scalar, "LEAN_RS_TEST_PRIVATE_SHIPPED_TEMPLATE": "1"},
+            check=False,
+        )
+        if result.returncode:
+            # Keep the package when the test run cannot certify closure.
+            raise SystemExit(result.returncode)
+        checked_package_owner(root, selection)
         remove_owned_state(root, owner)
 
 
@@ -1360,20 +1389,13 @@ def adapter_host_inputs(release, record, pinned_digest, fixture):
     require(hashlib.sha256(data).hexdigest() == pinned_digest, "typed record changed")
     selected = json.loads(data)
     require(Path(selected["project"]) == fixture, "adapter selects a different project")
-    native = "dylib" if platform.system() == "Darwin" else "so"
-    image = fixture / ".lake/build/lib" / f"liblean__rs__fixture_LeanRsFixture.{native}"
+    image = scalar_image(fixture)
     require(
         Path(selected["consumer_image"]) == image,
         "adapter selects a different fixture image",
     )
-    dev, ino, digest = selected["files"][str(image)]
     shims, _ = ordinary_host_shim_selection(release, selected)
-    return {
-        "LEAN_RS_TEST_SCALAR_PRIVATE_JOB": "1",
-        "LEAN_RS_TEST_SCALAR_FIXTURE": json.dumps([str(fixture), dev, ino]),
-        "LEAN_RS_PROFILE_FIXTURE_SHA256": digest,
-        "LEAN_RS_TEST_ORDINARY_HOST_SHIMS": shims,
-    }
+    return shims, selected["files"][str(image)]
 
 
 def prepare_typed_worker(state, fixture, release, run, env, cargo, descriptor):
@@ -1441,11 +1463,10 @@ def qualify_typed_group(parent, release, profile, run, env, cargo, descriptor):
         state, fixture, release, run, env, cargo, descriptor
     )
     # These direct-host pins are compiled into the parity test and checked at runtime.
-    env.update(
-        adapter_host_inputs(
-            release, record, env["LEAN_RS_METADATA_DEPLOYMENT_SHA256"], fixture
-        )
+    shims, pin = adapter_host_inputs(
+        release, record, env["LEAN_RS_METADATA_DEPLOYMENT_SHA256"], fixture
     )
+    env.update(scalar_inputs(fixture, pin), LEAN_RS_TEST_ORDINARY_HOST_SHIMS=shims)
     select_nextest_runner(env, profile)
 
     # Keep one audit under the existing cap. Clear it only after all recorded
@@ -1478,6 +1499,7 @@ def qualify_typed_group(parent, release, profile, run, env, cargo, descriptor):
         )
         events.unlink()
     remove_owned_state(state, owner)
+    return pin
 
 
 def check_host_builder_children_closed(
@@ -1789,6 +1811,7 @@ def qualify_broken_import(
     require(
         not run_interop or run_typed, "interop tests require the typed fixture first"
     )
+    require(not retain_for_workspace or run_typed, "workspace requires typed tests")
     check_tracked_fixture_sources()
     space(TARGET)
     state = parent / "broken-import"
@@ -1870,7 +1893,9 @@ def qualify_broken_import(
     remove_owned_state(state, owner)
     direct_tests = ()
     if run_typed:
-        qualify_typed_group(parent, release, profile, run, env, cargo, typed_descriptor)
+        scalar_pin = qualify_typed_group(
+            parent, release, profile, run, env, cargo, typed_descriptor
+        )
         direct_tests = qualify_host_builder_cases(
             parent, release, profile, run, env, cargo, typed_descriptor
         )
@@ -1887,11 +1912,15 @@ def qualify_broken_import(
             bookended_release=bookended_release,
             retain_for_workspace=True,
         )
-    if emit_host_selection and not retain_for_workspace:
+    if retain_for_workspace:
+        # The temporary package carries the typed selection until workspace cleanup.
+        with (shim_package_root() / "workspace-scalar.json").open("x") as stream:
+            json.dump(scalar_pin, stream)
+    elif emit_host_selection:
         note = shim_package_root() / "interop-ready.json"
         with note.open("x") as stream:
             stream.write(host_selection)
-    elif not emit_host_selection:
+    else:
         remove_owned_state(shim_package_root(), package_owner)
     if emit_host_selection:
         print("LEAN_RS_TEST_ORDINARY_HOST_SHIMS=" + host_selection)
@@ -1959,7 +1988,7 @@ def main():
         help="keep the checked shim package for workspace-tests",
     )
     workspace = commands.add_parser(
-        "workspace-tests", help="run both workspaces with the retained shim package"
+        "workspace-tests", help="run remaining host tests with the retained shims"
     )
     workspace.add_argument("expression", help="Nextest filter from the named qualifier")
     interop = commands.add_parser(

@@ -9,7 +9,7 @@ abbrev leanRsLeanOptions : Array LeanOption := #[
 
 package «lean_rs_interop_consumer»
 
-require «lean_rs_interop_shims» from "../../crates/lean-rs/shims/lean-rs-interop-shims"
+require «lean_rs_interop_shims» from "../../crates/lean-rs-host/shims/lean-rs-interop-shims"
 
 @[default_target]
 lean_lib «LeanRsInteropConsumer» where

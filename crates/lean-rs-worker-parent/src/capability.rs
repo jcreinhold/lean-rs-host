@@ -1019,12 +1019,12 @@ fn apply_module_cache_limits(mut config: LeanWorkerConfig, limits: &LeanWorkerMo
 /// binary (resolved by [`Self::sibling`]), point at it explicitly
 /// ([`Self::path`] / [`Self::for_toolchain`]), or supply it through an
 /// [`Self::env_override`] variable. The one exception is a developer
-/// convenience internal to the `lean-rs` source tree: when the requested name
+/// convenience internal to the `lean-rs-host` source tree: when the requested name
 /// is the default `lean-rs-worker-child` *and* resolution runs from within the
-/// `lean-rs` workspace, [`Self::sibling`] also falls back to building that
-/// binary from `host/Cargo.toml` (so the workspace's own
+/// `lean-rs-host` workspace, [`Self::sibling`] also falls back to building that
+/// binary from the host workspace (so the workspace's own
 /// examples and profiling harness run with no extra steps). That fallback is
-/// keyed to `lean-rs`'s own `CARGO_MANIFEST_DIR` and is **inert for every
+/// keyed to the parent crate's `CARGO_MANIFEST_DIR` and is **inert for every
 /// downstream** — outside the source tree it finds no workspace to build and
 /// no-ops. Do not rely on it from a consuming crate.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1044,7 +1044,7 @@ impl LeanWorkerChild {
     ///
     /// For the default name `lean-rs-worker-child`, resolution additionally
     /// falls back to building the binary from source — but only inside the
-    /// `lean-rs` workspace itself. See the [type-level provisioning
+    /// `lean-rs-host` workspace itself. See the [type-level provisioning
     /// note](Self#provisioning-is-the-callers-job): that fallback is an
     /// in-tree developer convenience and is inert for downstream callers, which
     /// must ship or point at their own worker child.
@@ -1195,7 +1195,7 @@ impl LeanWorkerChild {
         tried.extend(candidate_sibling_worker_paths(&executable_name));
         // In-tree convenience only: `try_build_workspace_worker_child` can build
         // exactly the `lean-rs-worker-child` binary and only when run from the
-        // `lean-rs` workspace, so it is gated on that name (a differently-named
+        // `lean-rs-host` workspace, so it is gated on that name (a differently-named
         // sibling would otherwise build the wrong binary) and no-ops downstream.
         if executable_name == with_exe_suffix("lean-rs-worker-child".to_owned())
             && let Some(path) = try_build_workspace_worker_child(&executable_name, &mut tried)
@@ -1360,7 +1360,7 @@ fn with_exe_suffix(mut executable_name: String) -> String {
 ///
 /// `CARGO_MANIFEST_DIR` is baked at compile time of this crate, so the derived
 /// `workspace` only contains `crates/lean-rs-worker-child/Cargo.toml` when this
-/// crate is being built *as part of the `lean-rs` source tree*. For a
+/// crate is being built *as part of the `lean-rs-host` source tree*. For a
 /// downstream that depends on the published crate, `CARGO_MANIFEST_DIR` points
 /// into the registry cache, the guard below fails, and this returns `None`
 /// without side effects. Downstreams must therefore provision their own worker
@@ -1391,8 +1391,7 @@ fn try_build_workspace_worker_child(executable_name: &str, tried: &mut Vec<PathB
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let status = Command::new(cargo)
         .current_dir(workspace)
-        .args(["build", "--manifest-path", "host/Cargo.toml"])
-        .args(["-p", "lean-rs-worker-child", "--bin", "lean-rs-worker-child"])
+        .args(["build", "-p", "lean-rs-worker-child", "--bin", "lean-rs-worker-child"])
         .status()
         .ok()?;
     if !status.success() {

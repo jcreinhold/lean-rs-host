@@ -1,26 +1,28 @@
 #[path = "../support/deployment.rs"]
 mod deployment;
 use deployment::Deployment;
-use lean_rs::host_bridge::{
+use lean_rs::module::{LeanLibrary, LeanModuleInitializer};
+use lean_rs::{LeanResult, LeanRuntime};
+use lean_rs_host::host::LeanPreparedHostArtifacts;
+use lean_rs_host_native::host_bridge::{
     HostCachedModuleBatch, HostModuleBatch, HostModuleQuery, HostSourceOptions, TrustedHostKernelRequest,
     TrustedHostTerm, TrustedModuleSource,
     module_requests::{DeclarationVerificationBatchRequest, DeclarationVerificationRequest, ProofAttemptRequest},
 };
-use lean_rs::module::{
-    AuthorizedWorkerSnapshot, HostImportOptions, LeanLibrary, LeanModuleInitializer, LoadedHostArtifacts,
-    TrustedHostCapability, TrustedHostImports, WorkerExportContract,
+use lean_rs_host_native::module::{
+    AuthorizedWorkerSnapshot, HostImportOptions, LoadedHostArtifacts, TrustedHostCapability, TrustedHostImports,
+    WorkerExportContract,
 };
-use lean_rs::{LeanResult, LeanRuntime};
-use lean_rs_host::host::LeanPreparedHostArtifacts;
+use lean_rs_host_native::support::host_internal;
 use lean_rs_worker_child::{WorkerAuthority, WorkerManifestRead, WorkerSourceContext};
 use std::path::{Path, PathBuf};
 
 struct Demo(Deployment);
 fn denied() -> lean_rs::LeanError {
-    lean_rs::error::host_internal("outside the build-selected ShipLeanDemo deployment")
+    host_internal("outside the build-selected ShipLeanDemo deployment")
 }
 fn ioerr(e: std::io::Error) -> lean_rs::LeanError {
-    lean_rs::error::host_internal(e.to_string())
+    host_internal(e.to_string())
 }
 const MANIFEST: &str = env!("LEAN_RS_CAPABILITY_SHIP_LEAN_DEMO_MANIFEST");
 const BYTES: &[u8] = include_bytes!(env!("LEAN_RS_CAPABILITY_SHIP_LEAN_DEMO_MANIFEST"));
@@ -28,7 +30,7 @@ impl WorkerAuthority for Demo {
     fn manifest_read(&self, path: &Path) -> LeanResult<WorkerManifestRead> {
         let manifest = Path::new(MANIFEST);
         if path != manifest {
-            return Err(lean_rs::error::host_internal(
+            return Err(host_internal(
                 "outside the build-selected ShipLeanDemo deployment: manifest selection",
             ));
         }
@@ -50,7 +52,7 @@ impl WorkerAuthority for Demo {
             || std::fs::read(image).map_err(ioerr)?
                 != include_bytes!(env!("LEAN_RS_CAPABILITY_SHIP_LEAN_DEMO_DYLIB")).as_slice()
         {
-            return Err(lean_rs::error::host_internal(
+            return Err(host_internal(
                 "outside the build-selected ShipLeanDemo deployment: worker image or manifest",
             ));
         }
@@ -74,21 +76,19 @@ impl WorkerAuthority for Demo {
         p: &LeanPreparedHostArtifacts,
     ) -> LeanResult<LoadedHostArtifacts<'static>> {
         if p.manifest_path() != self.0.shim_manifest {
-            return Err(lean_rs::error::host_internal(format!(
+            return Err(host_internal(format!(
                 "prepared shim manifest path differs: {} versus {}",
                 p.manifest_path().display(),
                 self.0.shim_manifest.display()
             )));
         }
         if p.shim_search_paths() != self.0.shim_paths {
-            return Err(lean_rs::error::host_internal("prepared shim search paths differ"));
+            return Err(host_internal("prepared shim search paths differ"));
         }
         if std::fs::read(p.manifest_path()).map_err(ioerr)? != p.manifest_json().as_bytes()
             || self.0.inventory().map_err(ioerr)? != self.0.files
         {
-            return Err(lean_rs::error::host_internal(
-                "prepared shim or deployment bytes differ",
-            ));
+            return Err(host_internal("prepared shim or deployment bytes differ"));
         }
         // SAFETY: the bundled host and interop images and manifest match the SDK build
         // recorded by this application, which runs no build of them while its worker runs.
@@ -125,7 +125,7 @@ impl WorkerAuthority for Demo {
                 .as_ref()
                 != Some(&self.0.sysroot)
         {
-            return Err(lean_rs::error::host_internal(
+            return Err(host_internal(
                 "outside the build-selected ShipLeanDemo deployment: import graph or runtime",
             ));
         }

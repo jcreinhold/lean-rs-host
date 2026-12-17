@@ -61,7 +61,12 @@ jobs:
       - name: Check added Rust lines
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 scripts/check_rust_line_width.py "$BASE"
+        run: |
+          # The initial push inherits the combined project's last release.
+          if [[ "$BASE" =~ ^0+$ ]]; then
+            BASE=90e5bf2d5ae7af5d28bb219fd29bfa7d0ab7a1f0
+          fi
+          python3 scripts/check_rust_line_width.py "$BASE"
 
   check:
     name: ${{ matrix.os }} / Lean ${{ matrix.lean_version }}
@@ -118,56 +123,30 @@ jobs:
           prefix=$(scripts/lean-release-prefix.sh "${{ matrix.lean_version }}")
           printf 'LEAN_SYSROOT=%s\n' "$prefix" >> "$GITHUB_ENV"
 
-      - name: Pin workspace to Lean ${{ matrix.lean_version }}
-        run: |
-          printf 'leanprover/lean4:v%s\n' "${{ matrix.lean_version }}" > lean-toolchain
-          printf 'leanprover/lean4:v%s\n' "${{ matrix.lean_version }}" > crates/lean-rs/shims/lean-rs-interop-shims/lean-toolchain
-          printf 'leanprover/lean4:v%s\n' "${{ matrix.lean_version }}" > crates/lean-rs-host/shims/lean-rs-interop-shims/lean-toolchain
-          printf 'leanprover/lean4:v%s\n' "${{ matrix.lean_version }}" > crates/lean-rs-host/shims/lean-rs-host-shims/lean-toolchain
-          printf 'leanprover/lean4:v%s\n' "${{ matrix.lean_version }}" > fixtures/lean/lean-toolchain
-          printf 'leanprover/lean4:v%s\n' "${{ matrix.lean_version }}" > fixtures/interop-shims/lean-toolchain
-          printf 'leanprover/lean4:v%s\n' "${{ matrix.lean_version }}" > examples/lean-calls-rust/lean-toolchain
-          printf 'leanprover/lean4:v%s\n' "${{ matrix.lean_version }}" > templates/shipped-lean-crate/lean/lean-toolchain
+      - name: Check the pinned Lean release
+        run: grep -Fxq "leanprover/lean4:v${{ matrix.lean_version }}" lean-toolchain
 
       - name: Check clean-source Rust packaging before Lake fixture builds
         run: |
-          rm -rf fixtures/lean/.lake fixtures/interop-shims/.lake
-          cargo check -p lean-toolchain
-          cargo check --manifest-path host/Cargo.toml -p lean-rs-worker-parent
+          rm -rf fixtures/lean/.lake
+          cargo check -p lean-rs-worker-parent
 
-      - name: Build Lake packages
+      - name: Build the scalar fixture
         run: |
-          (cd crates/lean-rs/shims/lean-rs-interop-shims && lake build)
-          # This fresh CI checkout belongs to this job until its tests exit.
-          chmod 700 fixtures/lean fixtures/interop-shims crates/lean-rs/shims/lean-rs-interop-shims
+          chmod 700 fixtures/lean
           (cd fixtures/lean && lake build)
-          (cd fixtures/interop-shims && lake build)
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            lean_lib_paths="$GITHUB_WORKSPACE/crates/lean-rs/shims/lean-rs-interop-shims/.lake/build/lib"
-            lean_lib_paths="$lean_lib_paths:$GITHUB_WORKSPACE/fixtures/lean/.lake/build/lib"
-            lean_lib_paths="$lean_lib_paths:$GITHUB_WORKSPACE/fixtures/interop-shims/.lake/build/lib"
-            echo "LD_LIBRARY_PATH=$lean_lib_paths${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
-          fi
-
-      - name: Select job-owned scalar and callback fixtures
-        run: |
-          python3 scripts/select_test_fixtures.py >> "$GITHUB_ENV"
 
       - name: cargo fmt --check
-        run: |
-          cargo fmt --all --check
-          cargo fmt --manifest-path host/Cargo.toml --all --check
+        run: cargo fmt --all --check
 
       - name: cargo clippy --all-targets -- -D warnings
-        run: |
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo clippy --manifest-path host/Cargo.toml --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Lint workflows and their shell scripts
         if: matrix.os == 'ubuntu-latest' && matrix.lean_version == '4.37.0'
         run: |
           actionlint
-          shellcheck scripts/lean-release-prefix.sh scripts/publish-workspace.sh scripts/trybuild-linked-fixture-rustc.sh
+          shellcheck scripts/lean-release-prefix.sh scripts/publish-workspace.sh
 
       - name: Ask Lake, never read its files
         if: matrix.os == 'ubuntu-latest' && matrix.lean_version == '4.37.0'
@@ -178,28 +157,20 @@ jobs:
         run: |
           command -v rg >/dev/null || { sudo apt-get update && sudo apt-get install -y ripgrep; }
           exceptions=(
-            # This workflow, the release workflows and the local release gate put each Lake library directory on
-            # the Linux loader path before any test starts. Asking `lake query` there instead needs a Linux run to
-            # check. They also delete or skip whole `.lake` directories so a build or copy starts clean, and this
-            # file holds this check's patterns.
-            -g '!.github/workflows/ci.yml' -g '!.github/workflows/release.yml'
-            -g '!.github/workflows/release-recover.yml' -g '!scripts/prerelease.sh'
+            # CI removes stale fixture builds and contains this check's search patterns.
+            -g '!.github/workflows/ci.yml'
             # The metadata qualification harness seals a private copy of each project and digests every file Lake
             # built there, so it names Lake's output directories and keeps its own record under `.lake`.
             -g '!fixtures/metadata-qualification/**' -g '!scripts/qualify_metadata.py'
             -g '!scripts/tests/test_metadata_qualification.py' -g '!crates/lean-rs-host/tests/support/fixed_fixture.rs'
-            # The profiling and callback fixtures pin each library by path and file identity before tests start,
-            # and still build that path from Lake's layout and file names.
-            -g '!scripts/select_test_fixtures.py' -g '!crates/lean-rs/examples/support/scalar_fixture.rs'
-            -g '!crates/lean-rs/examples/support/callback_fixture.rs'
             # These tests write small Lake workspaces by hand, with a path dependency under `.lake/packages`, its
             # lake-manifest.json or an empty output directory, so Lake has a known case to answer.
             -g '!crates/lean-rs-host/tests/host_services.rs' -g '!crates/lean-rs-host/tests/batching.rs'
             -g '!crates/lean-rs-worker-child/tests/host_handle.rs'
             # A Lean package's committed lake-manifest.json is one of its sources. These files ship it, watch it or
             # digest it with the other sources, and leave `.lake` out of each source list; none of them parses it.
-            -g '!Cargo.toml' -g '!crates/lean-rs-host/src/host/shim_sources.rs'
-            -g '!crates/lean-rs-host/tests/interop_shims_parity.rs' -g '!crates/lean-toolchain/src/source_package.rs'
+            -g '!crates/lean-rs-host/Cargo.toml' -g '!templates/shipped-lean-crate/Cargo.toml'
+            -g '!crates/lean-rs-host/src/host/shim_sources.rs'
             -g '!scripts/check_package_docsrs.py'
             -g '!templates/shipped-lean-crate/build.rs' -g '!templates/shipped-lean-crate/src/support/deployment.rs'
           )
@@ -221,46 +192,27 @@ jobs:
             brew install coreutils
           fi
           cargo fetch --locked --manifest-path fixtures/metadata-qualification/app/Cargo.toml
-          # Remove only the library path injected by this workflow's Lake setup.
-          # The qualifier still refuses inherited preloads and other loader overrides.
-          selection=$(env -u LD_LIBRARY_PATH python3 scripts/qualify_metadata.py broken-import --emit-host-selection --run-typed --workspace-shims)
+          selection=$(python3 -B scripts/qualify_metadata.py broken-import --emit-host-selection --run-typed --workspace-shims)
           printf '%s\n' "$selection" | grep '^LEAN_RS_TEST_ORDINARY_HOST_SHIMS=' >> "$GITHUB_ENV"
           printf '%s\n' "$selection" | grep '^LEAN_RS_TEST_REMAINING_FILTER=' >> "$GITHUB_ENV"
 
-      # Two Linux-specific overrides for the panic-handling tests in
-      # `error::tests` and `runtime::*::tests`:
-      #
-      # 1. `RUST_BACKTRACE=0` — the default panic hook's backtrace
-      #    capture walks the stack through `libleanshared.so` frames
-      #    whose DWARF the glibc unwinder mis-decodes.
-      #
-      # 2. `LD_PRELOAD=libgcc_s.so.1` — `libleanshared.so` is a C++
-      #    binary that statically links its own libstdc++ + `_Unwind_*`
-      #    symbols. When dynamically loaded into the test binary,
-      #    those symbols shadow glibc's libgcc_s unwinder; Rust panic
-      #    unwinding then can't find catch_unwind's landing pads and
-      #    aborts. Preloading the system libgcc_s forces it to win
-      #    symbol resolution. macOS doesn't reproduce because Mach-O
-      #    two-level namespaces scope symbol lookup per-image.
+      # On Linux preload the system unwinder before Lean can load its own
+      # copy, and avoid walking Lean's native frames when capturing a panic.
       - name: cargo nextest run
         env:
           RUST_BACKTRACE: "0"
           LD_PRELOAD: ${{ matrix.os == 'ubuntu-latest' && '/usr/lib/x86_64-linux-gnu/libgcc_s.so.1' || '' }}
         run: |
           test -n "${LEAN_RS_TEST_REMAINING_FILTER-}"
-          python3 scripts/qualify_metadata.py workspace-tests "$LEAN_RS_TEST_REMAINING_FILTER"
+          python3 -B scripts/qualify_metadata.py workspace-tests "$LEAN_RS_TEST_REMAINING_FILTER"
 
       - name: cargo test --doc
-        run: |
-          cargo test --doc --workspace
-          cargo test --manifest-path host/Cargo.toml --doc --workspace
+        run: cargo test --doc --workspace
 
       - name: cargo doc --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
-        run: |
-          cargo doc --no-deps --workspace
-          cargo doc --manifest-path host/Cargo.toml --no-deps --workspace
+        run: cargo doc --no-deps --workspace
 
       # docs.rs builds only on Linux, so the docs.rs-mode build only
       # needs to run on the Ubuntu cell.
@@ -269,20 +221,13 @@ jobs:
         env:
           DOCS_RS: "1"
           RUSTDOCFLAGS: -D warnings
-        run: |
-          cargo doc --no-deps --workspace
-          cargo doc --manifest-path host/Cargo.toml --no-deps --workspace
+        run: cargo doc --no-deps --workspace
 
-      # Both platforms build the packaged examples and host on the head
-      # release. Non-head cells repin the bundled
-      # `lean-toolchain` files (which ship inside the crate packages), which
-      # leaves the tree dirty and makes `cargo package` (no `--allow-dirty`)
-      # fail; the head cell's repin is a no-op, so its tree stays clean.
-      - name: Build both binding examples and the detached host from tarballs
+      - name: Build the host and workers from tarballs
         if: matrix.os == 'macos-latest' && matrix.lean_version == '4.37.0'
         run: python3 -B scripts/check_package_docsrs.py --skip-docs
 
-      - name: Build both binding examples, the detached host and docs.rs from tarballs
+      - name: Build the host, workers and docs.rs from tarballs
         if: matrix.os == 'ubuntu-latest' && matrix.lean_version == '4.37.0'
         run: python3 -B scripts/check_package_docsrs.py
 
@@ -304,8 +249,7 @@ jobs:
           mkdir -p target/tmp
           actual=$(mktemp target/tmp/public-api.XXXXXX)
           trap 'rm -f "$actual"' EXIT
-          for crate in lean-rs-sys lean-rs-host-contract lean-toolchain lean-rs-runtime \
-                       lean-rs-host-native lean-rs lean-rs-host \
+          for crate in lean-rs-host-contract lean-rs-host-native lean-rs-host \
                        lean-rs-worker-protocol lean-rs-worker-parent lean-rs-worker-child; do
             baseline="docs/api-review/${crate}-public.txt"
             if [ ! -f "$baseline" ]; then
@@ -313,11 +257,7 @@ jobs:
               fail=1
               continue
             fi
-            case "$crate" in
-              lean-rs-host*|lean-rs-worker-*) manifest=host/Cargo.toml ;;
-              *) manifest=Cargo.toml ;;
-            esac
-            cargo +nightly-2026-06-18 public-api --manifest-path "$manifest" --simplified -p "$crate" > "$actual"
+            cargo +nightly-2026-06-18 public-api --simplified -p "$crate" > "$actual"
             if ! diff -u "$baseline" "$actual"; then
               echo "::error::Public-API drift for $crate. Regenerate $baseline in the same commit that changes public API."
               fail=1

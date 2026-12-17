@@ -1,147 +1,111 @@
 ---
 name: release-lean-rs
-description: Prepare or cut a lean-rs release, covering the version, CHANGELOG, public-API files, release gates, checks against matched local sources, the tag, CI publishing and recovery from a partial upload. Use for releasing lean-rs, publishing its crates, or cutting a vX.Y.Z tag.
+description: Prepare, verify, publish or recover a release of the six lean-rs-host prover and worker crates.
 ---
 
-# Release lean-rs
+# Release lean-rs-host
 
-`.github/workflows/release.yml` publishes all eleven crates when a `v<semver>` tag is pushed. It tests the supported
-Lean release on Ubuntu and macOS, diffs the public API, packages and publishes the crates in dependency order, and
-creates a GitHub Release from the matching `## [<version>]` section of `CHANGELOG.md`. The window holds one release, so
-this tests all of it; if the window grows again, a release that claims it also needs a CI run started with
-`full_matrix: true`.
+Release the six host and worker crates in the root `Cargo.toml`. The profiler stays unpublished. Use the host
+repository's own version, changelog, tag and CI. Binding crates come from crates.io and follow their own release
+schedule. Keep the binding version requirements unchanged when a host-only change needs no new binding features.
 
-Publishing runs through CI. Do not run `cargo publish` locally, use `--allow-dirty`, or work around a failed gate; the
-one exception is the fallback for when CI is down, under "Recover a partial upload". Report the proposed tag, commit and
-gate results, and get explicit human confirmation before you push a release tag.
+Use CI to publish. Keep release checks on clean sources. Never use `--allow-dirty` to release or publish a version just
+to test another crate. Use the fallback under **Recover a partial upload** only if CI is down.
 
 ## Prepare
 
-Run from the repository root. Release the five bindings in `Cargo.toml` and the six host and worker crates in
-`host/Cargo.toml` together. The host workspace also contains `lean-rs-profiling`, which stays unpublished.
-
-1. Choose one `X.Y.Z`. While the crates are 0.x, a breaking change bumps the minor version and anything else the patch
-   version. The first release with the shared runtime needs a new minor for all eleven crates, including `lean-rs-sys`.
-   Its `links = "leanshared"` prevents a binary from mixing the two initialization paths. A crate README change needs a
-   release too, since crates.io shows the README packaged with the crate.
-2. Move the `## [Unreleased]` entries in `CHANGELOG.md` under `## [X.Y.Z]`. The heading must match the tag `vX.Y.Z`
-   exactly.
-3. Set `[workspace.package].version` and all internal dependency versions in **both** manifests to `X.Y.Z`. Include the
-   optional host compatibility dependencies in the root manifest and the binding dependencies in the host manifest. A
-   minor bump also changes the `"0.Y"` dependency lines in `README.md` and the crate READMEs.
-4. Refresh `Cargo.lock`, `host/Cargo.lock` and the tracked lockfiles for both examples, the fuzz targets and the
-   metadata qualification app. Review the version changes and commit fixture sources before qualification.
+1. Choose one `X.Y.Z` for `lean-rs-host-contract`, `lean-rs-host-native`, `lean-rs-host`, `lean-rs-worker-protocol`,
+   `lean-rs-worker-parent` and `lean-rs-worker-child`. While the crates are 0.x, breaking changes bump the minor
+   version. Other changes, including packaged README changes, bump the patch.
+2. Set `[workspace.package].version` and the versions of internal path dependencies in `Cargo.toml`. Review the
+   requirements in README examples. Move the release notes in `CHANGELOG.md` under `## [X.Y.Z]`.
+3. Confirm the required bindings are published. The first independent host release, 0.17.0, needs the 0.17 bindings. If
+   a binding candidate is still unpublished, follow **Rehearse a binding change** below first.
+4. Check the binding requirements in the root, `fixtures/metadata-qualification/app/Cargo.toml` and
+   `templates/shipped-lean-crate/Cargo.toml`. Refresh and review the root and fixture lockfiles against crates.io.
 
    ```sh
-   (
-     for manifest in Cargo.toml host/Cargo.toml crates/lean-rs/fuzz/Cargo.toml \
-         examples/rust-calls-lean/Cargo.toml examples/lean-calls-rust/Cargo.toml \
-         fixtures/metadata-qualification/app/Cargo.toml; do
-       cargo metadata --manifest-path "$manifest" --format-version 1 >/dev/null || exit 1
-     done
-   )
+   cargo metadata --format-version 1 >/dev/null
+   cargo metadata --manifest-path fixtures/metadata-qualification/app/Cargo.toml --format-version 1 >/dev/null
    ```
 
-5. Regenerate the public-API files an intended change moved, as `AGENTS.md` describes. `release.yml` diffs the same ten
-   files, including `lean-rs-runtime` and `lean-rs-host-native`.
-6. On the clean release commit, check both workspaces and their combined packages.
+   Check the resolved sources. All binding dependencies must use registry packages. Require one
+   `lean-rs-runtime` and one owner of the `leanshared` link, `lean-rs-sys`. The contract, worker parent and
+   protocol must remain free of a Lean link.
+5. Update the affected public API baselines under `docs/api-review/` as `AGENTS.md` describes. Commit fixture changes,
+   including the fixture lockfile, before running the worker qualifier. It checks scalar sources against `HEAD` and
+   requires tracked qualification inputs.
+6. Follow `AGENTS.md` and run `scripts/prerelease.sh` on the clean release commit. Verify the worker's negative
+   controls, typed requests and remaining tests on the same shims. Then check the archives and rehearse the six uploads.
 
    ```sh
-   scripts/prerelease.sh
+   python3 -B scripts/check_package_docsrs.py
+   scripts/publish-workspace.sh --dry-run
    ```
 
-   The prerelease checks qualify both test suites and run `scripts/check_package_docsrs.py`. It builds both examples
-   from the five binding packages alone, links a detached worker with one shared runtime, checks default compatibility
-   and template contents, and builds docs from unpacked packages with `DOCS_RS=1` and no Lean on `PATH`. It calls
-   `scripts/package_workspaces.py` to verify the eleven archives and build each workspace in isolation against
-   a temporary registry.
-7. Merge after the required checks pass.
+   Check that the packaged worker builds against one runtime. Review the bundled shims and the docs.rs results.
+   Both commands create and remove a fresh Cargo home under `target/` for package verification, so a second run
+   at the same version cannot reuse an earlier unpacked candidate.
 
-The `CARGO_REGISTRY_TOKEN` Actions secret holds a scoped crates.io publish token. Keep credential setup out of release
-commits.
+## Rehearse a binding change
 
-## Test matched sources before pushing
-
-For a change that spans repositories, test each affected downstream crate against the exact local SDK sources before you
-push either repository. Test the operation that changed, not just that Cargo resolves and compiles. The SDK's own checks
-must not depend on a downstream repository.
-
-From the downstream checkout, with the SDK at `../lean-rs`, patch each affected crate on the command line. Set `package`
-and `test` to the package and integration test that exercise the change:
+Before pushing or tagging changes that span repositories, test the affected operations on matched local sources. For
+unpublished bindings compatible with the requested versions, run from this host checkout.
 
 ```sh
-sdk=$(git -C ../lean-rs rev-parse --show-toplevel)
-cargo --config "patch.crates-io.lean-toolchain.path='$sdk/crates/lean-toolchain'" metadata --format-version 1
-cargo --config "patch.crates-io.lean-toolchain.path='$sdk/crates/lean-toolchain'" test -p "$package" --test "$test"
+python3 -B scripts/with_bindings.py ../lean-rs -- cargo build --locked
 ```
 
-- Repeat `--config` for each affected crate in either workspace. All crate directories remain under `$sdk/crates`. A
-  change that crosses the worker boundary patches each worker crate.
-- The local version must satisfy the downstream version requirement. If it does not, align the requirement for the test
-  and resolve a trial lockfile.
-- Confirm with `cargo metadata` that each patched package resolves to a local manifest and all worker crates use one SDK
-  version. The facade and native host must share one `lean-rs-runtime`. Only `lean-rs-sys` may own the `leanshared`
-  link.
-- Never commit local paths or a lockfile resolved against local packages. Check the downstream manifest and lockfile
-  before you stage anything.
+The helper requires the same interop shim sources in both repositories and supplies the five binding archives through a
+temporary registry for one command. Repeat with the affected test command. Exercise the worker through the qualification
+procedure in `AGENTS.md` if its behavior changed. Keep binding dependencies versioned throughout. Leave temporary
+registry configuration and local paths out of commits.
 
-Once the agreed checks pass, drop the overrides and publish one batch in dependency order. Then resolve the downstream
-lockfile against the published crates and run its release checks. A check that needs a hosted runner runs on the final
-candidate, not on each SDK change.
+Once the agreed checks pass, release the bindings from their repository first. Recheck the host using published versions
+with the normal registry and lockfiles. Host CI and release workflows run without the local wrapper. The live publish
+script refuses a rehearsal registry selected by `LEAN_RS_BINDING_REGISTRY`.
 
-## Dry run
-
-Start the Release workflow by hand with `dry_run: true`, the default. It runs the checks, the API diff and
-`scripts/publish-workspace.sh --dry-run`, which checks membership and versions in both manifests and calls
-`scripts/package_workspaces.py`. The publish order crosses workspaces. The host contract precedes `lean-toolchain`, and
-the runtime precedes the native host, which supplies the facade's default compatibility feature. A manual run uploads
-nothing and creates no GitHub Release. The package script creates a fresh `CARGO_HOME` under `target/` for each
-temporary registry and removes it on exit. This keeps repeat rehearsals from reusing an earlier candidate.
+For another affected consumer, set `sdk` to this host checkout's absolute path. Pass
+`--config "patch.crates-io.lean-rs-host.path='$sdk/crates/lean-rs-host'"` to Cargo from the consumer checkout. Repeat
+for each affected host and worker crate. Verify the sources with `cargo metadata` and run the operation that changed.
+Keep trial overrides and lockfiles out of commits.
 
 ## Tag and watch
 
-With the release commit on `main`, and after the human confirms, create and push a signed, annotated tag:
+Use this repository's Release workflow with `dry_run: true` on the proposed release commit. Check the API diff, package
+verification and results on both platforms. A dry run uploads nothing. Keep the scoped `CARGO_REGISTRY_TOKEN` in the
+repository's Actions secrets.
+
+Report the repository, proposed tag, commit and gate results. Get explicit human confirmation before pushing the tag.
+With the checked commit on `main`, verify that `HEAD` names that commit. Replace `X.Y.Z` with the release version.
 
 ```sh
-git tag -s vX.Y.Z -m "lean-rs vX.Y.Z"
+git tag -s vX.Y.Z -m "lean-rs-host vX.Y.Z"
 git push origin vX.Y.Z
 gh run list --workflow release.yml
-gh run watch <run-id>
 ```
 
-Use `git tag -a` where signing is not set up. The workflow checks that the tag matches the version before it publishes,
-marks a version that contains `-` as a prerelease, and takes the release notes from the changelog. Release and recovery
-runs never overlap, and both check the changelog before they upload.
+Use `git tag -a` where signing is unavailable. Follow the matching run with `gh run watch "$run_id"`. The tag must match
+the workspace version and the heading in `CHANGELOG.md`. Check that the workflow publishes every crate and creates the
+GitHub Release. Check each version on crates.io and docs.rs. A docs.rs failure that requires changed contents needs a
+new version. Report the results and restore the `## [Unreleased]` heading.
 
 ## Recover a partial upload
 
-`scripts/publish-workspace.sh` skips versions already on crates.io and uploads the rest one crate at a time. After an
-index delay or a runner failure, re-run the failed job; it resumes the same release at the same version.
+Check crates.io after an index timeout. The upload may have succeeded. Retry the failed job on the same commit.
+`scripts/publish-workspace.sh` skips crate versions already published and resumes in dependency order.
 
-For a publish-only run, start Release recovery at the release commit with the version, without the `v`:
+For a publish-only recovery, use the workflow on the original tag. Check the dry run before setting `dry_run=false`.
+Recovery relies on the original verification results.
 
 ```sh
 gh workflow run release-recover.yml --ref vX.Y.Z -f version=X.Y.Z -f dry_run=true
 ```
 
-It runs the same publish script and makes sure the GitHub Release exists, but it does not repeat the checks, so use it
-only for contents already checked for that release. A live run (`dry_run=false`) requires the release tag to point at
-that commit. If Cargo times out waiting for the index after an upload, check crates.io for that version before you
-resume: the upload may have succeeded.
+If any crate reached crates.io, keep the tag and release commit fixed. Ship changed contents under a new version. If
+every upload failed and the GitHub Release is absent, correct the cause and repeat the dry run and both platform checks.
+Get confirmation before replacing an unpublished tag. Record both commits and the passing run.
 
-Published versions and their tags never change. If any crate reached crates.io, resume from the original commit, or
-release changed contents as a new version.
-
-If a tagged build failed before anything was published, check crates.io for every crate at that version and GitHub for a
-Release under the tag. If all are absent, fix the same version and run the Release workflow with `dry_run: true` on the
-fixed commit. Once both platforms and the package check pass, replace the failed tag with a signed tag on that commit,
-and record the old and new commits and the passing run in the release notes.
-
-If CI is down after the same checks passed locally, `scripts/publish-workspace.sh` uploads from a clean checkout in the
-same order and resumes the same way, with the token from `cargo login`. Record the checks and the upload result before
-you create the release; the script creates no tag or GitHub Release.
-
-## After publishing
-
-Check each crate at the new version on crates.io and docs.rs. A docs.rs failure that needs changed contents needs a
-patch release. Report the publish and docs.rs results, and add a fresh `## [Unreleased]` heading to `CHANGELOG.md`.
+If CI is down, the fallback after the same checks pass locally is `scripts/publish-workspace.sh` from a clean checkout
+of the approved commit with a token configured by `cargo login`. It creates no tag or GitHub Release. Record the checks
+and upload results before creating the release.

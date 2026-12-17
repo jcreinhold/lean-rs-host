@@ -5,13 +5,12 @@ These opt-in workloads measure Lean import retention, worker CPU cost, and basel
 
 ## Baseline reports
 
-Run these commands from the repository root. The collectors, examples and benchmarks belong to the host workspace. Both
-workspaces use the repository's `target/` directory.
+Run from the `lean-rs-host` repository root. The scripts look for the binaries under `target/profiling/`.
 
 ```sh
 export RUSTFLAGS="-C target-cpu=native -C force-frame-pointers=yes"
-cargo run --manifest-path host/Cargo.toml --profile profiling -p lean-rs-profiling --bin collect_baseline_quick
-cargo run --manifest-path host/Cargo.toml --profile profiling -p lean-rs-profiling --bin collect_baseline_full
+cargo run --profile profiling -p lean-rs-profiling --bin collect_baseline_quick
+cargo run --profile profiling -p lean-rs-profiling --bin collect_baseline_full
 ```
 
 Both collectors build the profiling binaries and run bounded memory workloads and the host session benchmark. The full
@@ -29,8 +28,8 @@ requires a worker authorized for the fixture.
 Regenerate Markdown from a saved JSON capture:
 
 ```sh
-cargo run --manifest-path host/Cargo.toml --profile profiling -p lean-rs-profiling --bin generate_report -- --quick
-cargo run --manifest-path host/Cargo.toml --profile profiling -p lean-rs-profiling --bin generate_report
+cargo run --profile profiling -p lean-rs-profiling --bin generate_report -- --quick
+cargo run --profile profiling -p lean-rs-profiling --bin generate_report
 ```
 
 ## Memory workloads

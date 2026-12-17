@@ -2,11 +2,11 @@
 # scripts/prerelease.sh — run every pre-release gate locally.
 #
 # This script is the local mirror of `.github/workflows/release.yml`'s
-# `verify` job: it pins both workspaces to a single Lean toolchain,
+# `verify` job: it pins the workspace to a single Lean toolchain,
 # builds the Lake packages, exports `LEAN_SYSROOT`, then runs the same
 # Rust gates CI runs (fmt, clippy, actionlint, nextest, doc tests,
-# loader regressions, rustdoc, the docs.rs simulation, the public-API
-# baseline diff, and the ABI fuzz smoke on Linux).
+# loader regressions, rustdoc, the docs.rs simulation and the public-API
+# baseline diff).
 #
 # Two modes:
 #
@@ -26,8 +26,7 @@
 #   scripts/prerelease.sh --docker         # all gates, in container
 #   scripts/prerelease.sh --docker --docker-platform linux/amd64
 #                                          # CI-exact (slow on Apple Silicon)
-#   scripts/prerelease.sh --quick          # skip ABI fuzz + public-API diff
-#   scripts/prerelease.sh --no-fuzz        # skip ABI fuzz
+#   scripts/prerelease.sh --quick          # skip public-API diff
 #   scripts/prerelease.sh --no-publicapi   # skip public-API diff
 #   scripts/prerelease.sh --lean-version X.Y.Z   # try a bump candidate
 #   scripts/prerelease.sh --help
@@ -36,20 +35,21 @@ set -euo pipefail
 
 # -- defaults ---------------------------------------------------------------
 
-# The default mirrors `.github/workflows/release.yml::env.LEAN_VERSION_HEAD`.
-# Bumping the supported window requires editing both in lockstep; see
-# the `bump-toolchain` skill.
-DEFAULT_LEAN_VERSION="4.37.0"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+if [[ $(<"$REPO_ROOT/lean-toolchain") =~ ^leanprover/lean4:v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+	DEFAULT_LEAN_VERSION="${BASH_REMATCH[1]}"
+else
+	printf 'Invalid Lean release pin in %s/lean-toolchain\n' "$REPO_ROOT" >&2
+	exit 2
+fi
 
 LEAN_VERSION="$DEFAULT_LEAN_VERSION"
-RUN_FUZZ=1
 RUN_PUBLIC_API=1
 USE_DOCKER=0
 DOCKER_PLATFORM=""
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 DOCKERFILE="$REPO_ROOT/scripts/Dockerfile.prerelease"
-DOCKER_IMAGE_TAG="lean-rs-prerelease"
+DOCKER_IMAGE_TAG="lean-rs-host-prerelease"
 
 # Default docker platform: match the host architecture so the
 # container runs natively. Apple Silicon → linux/arm64, Intel/AMD →
@@ -97,16 +97,11 @@ while [[ $# -gt 0 ]]; do
 		USE_DOCKER=1
 		shift
 		;;
-	--no-fuzz)
-		RUN_FUZZ=0
-		shift
-		;;
 	--no-publicapi)
 		RUN_PUBLIC_API=0
 		shift
 		;;
 	--quick)
-		RUN_FUZZ=0
 		RUN_PUBLIC_API=0
 		shift
 		;;
@@ -189,7 +184,6 @@ if [[ "$USE_DOCKER" == 1 ]]; then
 	# fixtures, etc.). cargo caches stay on dedicated volumes so
 	# incremental compilation survives across invocations.
 	args=("--lean-version" "$LEAN_VERSION")
-	[[ "$RUN_FUZZ" == 0 ]] && args+=("--no-fuzz")
 	[[ "$RUN_PUBLIC_API" == 0 ]] && args+=("--no-publicapi")
 
 	log_step "Running pre-release gates inside container (${platform})"
@@ -200,9 +194,9 @@ if [[ "$USE_DOCKER" == 1 ]]; then
 		--platform "$platform" \
 		--workdir /workspace \
 		--mount "type=bind,source=${REPO_ROOT},target=/repo-source,readonly" \
-		--mount "type=volume,source=lean-rs-prerelease-workspace-${platform_tag},target=/workspace" \
-		--mount "type=volume,source=lean-rs-prerelease-cargo-registry-${platform_tag},target=/root/.cargo/registry" \
-		--mount "type=volume,source=lean-rs-prerelease-cargo-git-${platform_tag},target=/root/.cargo/git" \
+		--mount "type=volume,source=lean-rs-host-prerelease-workspace-${platform_tag},target=/workspace" \
+		--mount "type=volume,source=lean-rs-host-prerelease-cargo-registry-${platform_tag},target=/root/.cargo/registry" \
+		--mount "type=volume,source=lean-rs-host-prerelease-cargo-git-${platform_tag},target=/root/.cargo/git" \
 		"${DOCKER_IMAGE_TAG}:${LEAN_VERSION}-${platform_tag}" \
 		bash -c '
 			set -euo pipefail
@@ -217,7 +211,6 @@ fi
 # -- host preflight ---------------------------------------------------------
 
 cd "$REPO_ROOT"
-manifests=(Cargo.toml host/Cargo.toml)
 
 require_cmd() {
 	if ! command -v "$1" >/dev/null 2>&1; then
@@ -258,20 +251,16 @@ export LEAN_SYSROOT
 # so an interrupted run does not leave the tree in a half-pinned state.
 TOOLCHAIN_FILES=(
 	"$REPO_ROOT/lean-toolchain"
-	"$REPO_ROOT/crates/lean-rs/shims/lean-rs-interop-shims/lean-toolchain"
 	"$REPO_ROOT/crates/lean-rs-host/shims/lean-rs-interop-shims/lean-toolchain"
 	"$REPO_ROOT/crates/lean-rs-host/shims/lean-rs-host-shims/lean-toolchain"
 	"$REPO_ROOT/fixtures/lean/lean-toolchain"
-	"$REPO_ROOT/fixtures/interop-shims/lean-toolchain"
-	"$REPO_ROOT/examples/lean-calls-rust/lean-toolchain"
+	"$REPO_ROOT/fixtures/metadata-qualification/lean/lean-toolchain"
 	"$REPO_ROOT/templates/shipped-lean-crate/lean/lean-toolchain"
 )
 
 declare -a BACKED_UP=()
 FIXTURE_ROOTS=(
 	"$REPO_ROOT/fixtures/lean"
-	"$REPO_ROOT/crates/lean-rs/shims/lean-rs-interop-shims"
-	"$REPO_ROOT/fixtures/interop-shims"
 )
 declare -a FIXTURE_MODES=()
 
@@ -318,26 +307,6 @@ for path in "${TOOLCHAIN_FILES[@]}"; do
 	printf 'leanprover/lean4:v%s\n' "$LEAN_VERSION" >"$path"
 done
 
-# -- LEAN_SYSROOT + LD_LIBRARY_PATH ----------------------------------------
-
-# The bundled host shims use keyed outputs loaded by manifest path.
-LAKE_LIB_DIRS=(
-	"$REPO_ROOT/crates/lean-rs/shims/lean-rs-interop-shims/.lake/build/lib"
-	"$REPO_ROOT/fixtures/lean/.lake/build/lib"
-	"$REPO_ROOT/fixtures/interop-shims/.lake/build/lib"
-)
-
-# Linux dlopen needs to find the Lake-built shim dylibs; macOS uses
-# DYLD_LIBRARY_PATH but the workspace's build script encodes rpaths,
-# so the Linux export is the only one we need.
-if [[ "$OS_KIND" == "Linux" ]]; then
-	joined="$(
-		IFS=:
-		echo "${LAKE_LIB_DIRS[*]}"
-	)"
-	export LD_LIBRARY_PATH="${joined}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-fi
-
 # -- gate runner ------------------------------------------------------------
 
 declare -a PASSED=()
@@ -367,23 +336,10 @@ run_gate() {
 
 # -- gates ------------------------------------------------------------------
 
-# Derive the window head (last version of the last SUPPORTED_TOOLCHAINS
-# entry) and assert every head reference agrees with it. A stale head
-# splits the toolchain: `sanitizer.yml`/`compile-fail.yml` have no repin
-# step, so a stale committed pin makes the loader fail with
-# `libleanshared.so: cannot open shared object file`, and a stale
-# `release.yml` verify matrix dirties the tree at the repin step and
-# fails `cargo package`. Both only surface after push/tag — catch them
-# here instead. See the `bump-toolchain` skill.
+# Use the root pin read before any temporary --lean-version override.
 check_head_consistency() {
-	local supported="$REPO_ROOT/crates/lean-rs-abi/src/supported.rs"
-	local head
-	head=$(grep 'versions: &\[' "$supported" | grep -o '"[0-9][^"]*"' | tail -1 | tr -d '"')
-	if [[ -z "$head" ]]; then
-		log_err "could not derive window head from $supported"
-		return 1
-	fi
-	log_step "window head: $head"
+	local head="$DEFAULT_LEAN_VERSION"
+	log_step "Lean release: $head"
 
 	local -a problems=()
 
@@ -428,10 +384,6 @@ check_head_consistency() {
 		[[ "$v" == "$head" ]] || problems+=("ci.yml head-gated step keys on $v, not $head")
 	done < <(grep -o "lean_version == '[^']*'" "$REPO_ROOT/.github/workflows/ci.yml" | sed "s/lean_version == '//; s/'//" | sort -u)
 
-	# This script's own default must mirror release.yml's head.
-	[[ "$DEFAULT_LEAN_VERSION" == "$head" ]] ||
-		problems+=("prerelease.sh DEFAULT_LEAN_VERSION ($DEFAULT_LEAN_VERSION) != $head")
-
 	if ((${#problems[@]} > 0)); then
 		local p
 		for p in "${problems[@]}"; do log_err "stale head reference: $p"; done
@@ -449,45 +401,12 @@ for dir in "${FIXTURE_ROOTS[@]}"; do
 	chmod 700 "$dir"
 done
 
-log_step "Building Lake packages"
-# The required worker gate builds the two host shim packages in its private root.
-for dir in \
-	"$REPO_ROOT/crates/lean-rs/shims/lean-rs-interop-shims" \
-	"$REPO_ROOT/fixtures/lean" \
-	"$REPO_ROOT/fixtures/interop-shims"; do
-	log_step "lake build ($(basename "$dir"))"
-	(cd "$dir" && lake build)
-done
+# The worker qualifier builds the bundled shims in its private checkout.
+log_step "Building the scalar fixture"
+(cd "$REPO_ROOT/fixtures/lean" && lake build)
 
-# Capture only checked KEY=VALUE data in memory; never eval shell output.
-fixture_selection=$(python3 "$REPO_ROOT/scripts/select_test_fixtures.py")
-while IFS='=' read -r key value; do
-	case "$key" in
-	LEAN_RS_TEST_SCALAR_PRIVATE_JOB | LEAN_RS_TEST_SCALAR_FIXTURE | LEAN_RS_PROFILE_FIXTURE_SHA256 | LEAN_RS_TEST_CALLBACK_PRIVATE_JOB | LEAN_RS_TEST_CALLBACK_INTEROP | LEAN_RS_INTEROP_IMAGE_SHA256 | LEAN_RS_TEST_CALLBACK_CONSUMER | LEAN_RS_CALLBACK_CONSUMER_SHA256)
-		export "$key=$value"
-		;;
-	*)
-		log_err "unexpected fixture selection key: $key"
-		exit 1
-		;;
-	esac
-done <<<"$fixture_selection"
-unset fixture_selection
-
-# The shipped-crate template (templates/shipped-lean-crate) is built lazily by
-# the worker loader-regression tests (cargo build -> build.rs -> lake), so the
-# loop above does not build it. Its .lake oleans and the cargo target that
-# embeds the toolchain digest must be wiped when we re-pin, or a previous
-# toolchain's artifacts linger and the worker bootstrap fails reading them with
-# an "incompatible header" Lean exception. The toolchain sweep also runs this gate.
-log_step "Wiping stale shipped-crate template artifacts"
-rm -rf "$REPO_ROOT/templates/shipped-lean-crate/lean/.lake" \
-	"$REPO_ROOT/templates/shipped-lean-crate/target"
-
-for manifest in "${manifests[@]}"; do
-	run_gate "cargo fmt --check ($manifest)" \
-		cargo fmt --manifest-path "$manifest" --all --check
-done
+run_gate "cargo fmt --check" \
+	cargo fmt --all --check
 
 # CI's `rust-line-width` job checks the Rust lines each push adds against
 # rustfmt.toml's max_width, which `cargo fmt` does not enforce in string
@@ -495,16 +414,14 @@ done
 check_rust_line_width() {
 	local base
 	base=$(git -C "$REPO_ROOT" describe --tags --abbrev=0 --match 'v*' 2>/dev/null) ||
-		base=0000000000000000000000000000000000000000
+		base=90e5bf2d5ae7af5d28bb219fd29bfa7d0ab7a1f0 # Last combined release in an untagged checkout.
 	(cd "$REPO_ROOT" && python3 -B scripts/check_rust_line_width.py "$base")
 }
 
 run_gate "Rust line width since the last release tag" check_rust_line_width
 
-for manifest in "${manifests[@]}"; do
-	run_gate "cargo clippy --all-targets -- -D warnings ($manifest)" \
-		cargo clippy --manifest-path "$manifest" --workspace --all-targets -- -D warnings
-done
+run_gate "cargo clippy --all-targets -- -D warnings" \
+	cargo clippy --workspace --all-targets -- -D warnings
 
 if command -v actionlint >/dev/null 2>&1; then
 	run_gate "actionlint workflows" \
@@ -533,7 +450,7 @@ run_sdk_worker_tests() {
 	fi
 	cargo fetch --locked --manifest-path "$REPO_ROOT/fixtures/metadata-qualification/app/Cargo.toml" || return
 	local selection
-	selection=$(env -u LD_LIBRARY_PATH python3 "$REPO_ROOT/scripts/qualify_metadata.py" broken-import --emit-host-selection --run-typed --workspace-shims) || return
+	selection=$(python3 -B "$REPO_ROOT/scripts/qualify_metadata.py" broken-import --emit-host-selection --run-typed --workspace-shims) || return
 	LEAN_RS_TEST_ORDINARY_HOST_SHIMS=$(printf '%s\n' "$selection" | sed -n 's/^LEAN_RS_TEST_ORDINARY_HOST_SHIMS=//p')
 	LEAN_RS_TEST_REMAINING_FILTER=$(printf '%s\n' "$selection" | sed -n 's/^LEAN_RS_TEST_REMAINING_FILTER=//p')
 	if [[ -z "$LEAN_RS_TEST_ORDINARY_HOST_SHIMS" || -z "$LEAN_RS_TEST_REMAINING_FILTER" ]]; then
@@ -572,25 +489,23 @@ run_nextest() (
 		# a Docker cgroup; reduce to 4.
 		env_args+=("LEAN_RS_LEAK_LOOP_ITERS=4")
 	fi
-	"${env_args[@]}" python3 "$REPO_ROOT/scripts/qualify_metadata.py" workspace-tests "$LEAN_RS_TEST_REMAINING_FILTER"
+	"${env_args[@]}" python3 -B "$REPO_ROOT/scripts/qualify_metadata.py" workspace-tests "$LEAN_RS_TEST_REMAINING_FILTER"
 )
 
-run_gate "cargo nextest run --workspace --profile ci (both workspaces)" \
+run_gate "cargo nextest run --workspace --profile ci" \
 	run_nextest
 
-for manifest in "${manifests[@]}"; do
-	run_gate "cargo test --doc --workspace ($manifest)" \
-		cargo test --manifest-path "$manifest" --doc --workspace
-	run_gate "cargo doc --no-deps --workspace ($manifest)" \
-		env RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path "$manifest" --no-deps --workspace
-	run_gate "cargo doc --no-deps --workspace (DOCS_RS=1, $manifest)" \
-		env DOCS_RS=1 RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path "$manifest" --no-deps --workspace
-done
+run_gate "cargo test --doc --workspace" \
+	cargo test --doc --workspace
+run_gate "cargo doc --no-deps --workspace" \
+	env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+run_gate "cargo doc --no-deps --workspace (DOCS_RS=1)" \
+	env DOCS_RS=1 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
 
 # Local runs almost always have uncommitted changes — the script's
 # whole point is to verify before tagging. CI's clean checkout doesn't
 # need this flag; the workflow omits it for that reason.
-run_gate "Packaged binding examples, detached host and docs.rs simulation" \
+run_gate "Packaged host, workers and docs.rs simulation" \
 	python3 -B "$REPO_ROOT/scripts/check_package_docsrs.py" --allow-dirty
 
 if [[ "$RUN_PUBLIC_API" == 1 ]]; then
@@ -620,9 +535,8 @@ if [[ "$RUN_PUBLIC_API" == 1 ]]; then
 		fi
 
 		mkdir -p target/tmp || return 1
-		local fail=0 manifest
-		for crate in lean-rs-sys lean-rs-host-contract lean-toolchain lean-rs-runtime \
-			lean-rs-host-native lean-rs lean-rs-host \
+		local fail=0
+		for crate in lean-rs-host-contract lean-rs-host-native lean-rs-host \
 			lean-rs-worker-protocol lean-rs-worker-parent lean-rs-worker-child; do
 			local baseline="$REPO_ROOT/docs/api-review/${crate}-public.txt"
 			if [[ ! -f "$baseline" ]]; then
@@ -635,12 +549,8 @@ if [[ "$RUN_PUBLIC_API" == 1 ]]; then
 				log_err "Could not create temporary API output for $crate"
 				return 1
 			fi
-			case "$crate" in
-			lean-rs-host* | lean-rs-worker-*) manifest=host/Cargo.toml ;;
-			*) manifest=Cargo.toml ;;
-			esac
 			if ! CARGO_INCREMENTAL=0 cargo "+${PUBLIC_API_NIGHTLY}" public-api \
-				--manifest-path "$manifest" --simplified -p "$crate" >"$actual"; then
+				--simplified -p "$crate" >"$actual"; then
 				log_err "Public-API generation failed for $crate"
 				fail=1
 			elif ! diff -u "$baseline" "$actual"; then
@@ -658,34 +568,6 @@ if [[ "$RUN_PUBLIC_API" == 1 ]]; then
 		run_public_api_diff
 else
 	SKIPPED+=("public-API baseline diff (--no-publicapi)")
-fi
-
-if [[ "$RUN_FUZZ" == 1 ]]; then
-	if [[ "$OS_KIND" != "Linux" ]]; then
-		log_warn "ABI fuzz smoke runs only on Linux (release.yml gates it the same way)"
-		SKIPPED+=("ABI fuzz smoke (non-Linux)")
-	elif ! rustup toolchain list | grep -q '^nightly'; then
-		log_warn "rustup nightly toolchain not installed; skipping ABI fuzz smoke"
-		SKIPPED+=("ABI fuzz smoke")
-	elif ! command -v cargo-fuzz >/dev/null 2>&1; then
-		log_warn "cargo-fuzz not installed; skipping ABI fuzz smoke (install: cargo install cargo-fuzz --locked)"
-		SKIPPED+=("ABI fuzz smoke")
-	else
-		# ASAN_OPTIONS=detect_leaks=0 matches release.yml — Lean's
-		# shared runtime intentionally retains process-global
-		# allocations that LSan flags at exit.
-		run_fuzz() {
-			(
-				cd "$REPO_ROOT/crates/lean-rs/fuzz" &&
-					ASAN_OPTIONS=detect_leaks=0 cargo +nightly fuzz run abi_decode -- \
-						-runs=200000 -max_total_time=120
-			)
-		}
-		run_gate "ABI fuzz smoke (200k runs / 120s cap)" \
-			run_fuzz
-	fi
-else
-	SKIPPED+=("ABI fuzz smoke (--no-fuzz)")
 fi
 
 # -- summary ----------------------------------------------------------------

@@ -1,1 +1,0 @@
-../../../lean-rs/examples/support/scalar_fixture.rs

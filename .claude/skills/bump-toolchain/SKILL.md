@@ -1,112 +1,88 @@
 ---
 name: bump-toolchain
-description: Replace the Lean release in lean-rs's supported toolchain window, covering header digests, symbol and layout checks, the release references in CI and scripts, the SDK worker qualifier's pins, toolchain pins and the evidence to commit. Use for Lean toolchain or supported-window bumps.
+description: Update the host Lean release, binding requirements, shim output keys and worker checks.
 ---
 
-# Change the supported Lean window
+# Change the Lean release used by lean-rs-host
 
-`SUPPORTED_TOOLCHAINS` in `crates/lean-rs-abi/src/supported.rs` lists the supported releases and their `lean.h` digests.
-The root binding workspace and the host workspace in `host/Cargo.toml` share this table and the repository's `target/`
-directory. Run the commands below from the repository root. The version matrix in `README.md` restates the list for
-readers.
+The root `lean-toolchain` pins the one Lean release used by this workspace. The binding repository owns the supported
+header digests, ABI mirrors, required symbols and link tests. Host support also needs compatible shims, a worker
+qualification on each platform and a shipped template that can open the prepared shims.
 
-Since 0.15.0 the window holds one release, so a bump replaces it. Three parts work only on the listed release: the SDK
-worker qualifier in `scripts/qualify_metadata.py`, whose binary pins and output key name one release; the keyed shim
-outputs, which only that release gets; and the shipped-crate template's worker, which refuses to start on an unkeyed
-release. Listing a second release needs keyed outputs for every release in the library and per-release pins in the
-qualifier first.
+## Select compatible bindings
 
-## Check a candidate
-
-Set `candidate` to the release number and compare its header with the installed supported release.
+1. Confirm the candidate is supported by the intended binding version. If support is missing, qualify it in `lean-rs`
+   first under that repository's `bump-toolchain` procedure. For work in both repositories, test the local candidates
+   together before pushing or tagging either change.
+2. Review the registry requirements in `Cargo.toml`, `fixtures/metadata-qualification/app/Cargo.toml` and
+   `templates/shipped-lean-crate/Cargo.toml`. Use compatible versions for every binding dependency. Review changes to
+   `Cargo.lock` and the qualification app's lockfile.
+3. Install the named release with Elan on each supported platform. Set `candidate` to the new Lean release number. Run
+   from the host repository root.
 
 ```sh
 current=$(sed 's|^leanprover/lean4:v||' lean-toolchain)
 candidate=X.Y.Z
-mkdir -p target/tmp
-export TMPDIR="$PWD/target/tmp"
 elan toolchain install "leanprover/lean4:v$candidate"
 prefix=$(scripts/lean-release-prefix.sh "$candidate")
-shasum -a 256 "$prefix/include/lean/lean.h"
-scripts/check-lean-header.sh "$current" "$candidate"
-scripts/check-lean-symbols.sh "$candidate"
+case "$(uname -s):$(uname -m)" in
+  Darwin:arm64) runtime=libleanshared.dylib ;;
+  Linux:x86_64) runtime=libleanshared.so ;;
+  *) echo "No worker qualification for this platform" >&2; exit 1 ;;
+esac
+shasum -a 256 "$prefix/bin/lean" "$prefix/bin/lake" "$prefix/lib/lean/$runtime"
 ```
 
-- The header script diffs the struct declarations that matter; it does not measure sizes, alignment or offsets. Check
-  each change against the mirrors in `crates/lean-rs-sys/src/repr.rs` and the layout constants in
-  `crates/lean-rs-abi/src/consts.rs`.
-- Also review changed inline reference-count helpers and ownership conventions; an unchanged layout is not enough.
-- A matching digest means the header did not change, but still run the symbol check against its library. Empty output
-  means it found every required symbol.
-- Stop on an unexplained change in layout, calling convention or symbols. Do not hide a failure behind version-specific
-  wrappers or exceptions: every supported release must export every `REQUIRED_SYMBOLS` entry, and changing that rule
-  means changing its callers and tests with it.
+Compare the three SHA-256 digests with the trusted release for that platform. The qualifier checks the binaries selected
+by Elan before any worker runs. Never copy a toolchain into the checkout or relax a check to accept a different
+installation.
 
-## Update the records
+## Update the pins and shims
 
-1. Once the candidate passes, replace the version in the one `SUPPORTED_TOOLCHAINS` entry, and its digest if the header
-   changed. Say beside the entry how the header differs from the old release's.
-2. Mirror the version and digest in `crates/lean-rs-sys/digests/manifest.json`.
-3. Replace the version in both lists of `jobs.check.strategy.matrix.lean_version` in `.github/workflows/ci.yml`: the
-   `full_matrix` list and the fallback, which `scripts/check_ci_default_lean.py` checks.
-4. Update the version matrix in `README.md` and the paragraphs after it.
-
-Then move every other reference to the old release:
-
-- the head-gated steps in `ci.yml`;
-- `LEAN_VERSION_HEAD` in `release.yml`, `release-recover.yml`, `sanitizer.yml` and `compile-fail.yml`, the release test
-  matrix, and `DEFAULT_LEAN_VERSION` in `scripts/prerelease.sh`;
-- every tracked `lean-toolchain` file (`git ls-files '*lean-toolchain'`), including both workspaces' shim packages,
-  `fixtures/metadata-qualification/lean`, the other fixtures, `examples/lean-calls-rust` and the shipped-crate template;
-- the generated-shim slot `lean-<head>`: the version check and directory in each shim `lakefile.lean`, the check in
-  `lean_rs_host_contract::shim_output_key` in `crates/lean-rs-host-contract/src/lib.rs`, and the tests that name it;
-- the SDK worker qualifier: `GENERATED_OUTPUT_KEY` and the binary pins `DARWIN_ARM64_PINS` and `LINUX_X86_64_PINS` in
-  `scripts/qualify_metadata.py`, and the qualification fixture under `fixtures/metadata-qualification/`, which writes
-  the head's `lean-toolchain` and output key.
-
-Find what remains with `git grep -nF '<old head>'`, leaving `CHANGELOG.md` and dated history. The search misses the
-binary pins, which are digests. Keep the committed pins at the head: the sanitizer and compile-fail workflows install
-that release without repinning, so a stale pin mixes headers and library paths. `scripts/prerelease.sh` checks that the
-head references agree.
+- List the tracked pins with `git ls-files '*lean-toolchain'`. Update the root, both bundled shim packages, fixture pins
+  and `templates/shipped-lean-crate/lean/lean-toolchain` to the same named release.
+- Under `crates/lean-rs-host/shims/`, update the version checks and output key `lean-X.Y.Z` in both
+  `lean-rs-host-shims/lakefile.lean` and `lean-rs-interop-shims/lakefile.lean`. Keep
+  `lean_rs_host_contract::shim_output_key` in `crates/lean-rs-host-contract/src/lib.rs` and the tests using that key in
+  sync. The template requires a keyed output. The interop package must match the binding candidate byte for byte,
+  including its pin and Lake files.
+- In `scripts/qualify_metadata.py` update `GENERATED_OUTPUT_KEY`, the versioned output references and the `lean`, `lake`
+  and `runtime` hashes in `DARWIN_ARM64_PINS` and `LINUX_X86_64_PINS`. Each group needs its own measurements. The old
+  version string alone cannot locate these hashes.
+- Review `fixtures/metadata-qualification/lean/lakefile.lean` and the app's `src/lib.rs`, `src/bin/prepare.rs` and
+  `seal.py`. Keep generated pins, output keys and checks of the toolchain fingerprint consistent. Update the fixed
+  fixture tests and qualification tests that name this release.
+- Replace both lists in `jobs.check.strategy.matrix.lean_version` and the release conditions in
+  `.github/workflows/ci.yml`. Update the release test matrix and `LEAN_VERSION_HEAD` in `release.yml`,
+  `release-recover.yml`, `sanitizer.yml` and `compile-fail.yml`. Check `scripts/Dockerfile.prerelease` and
+  `scripts/test-all-toolchains.sh`. The prerelease script reads its default from the root pin.
+- Update the version matrix in `README.md`. Check `git grep -nF "$current"`, preserving dated history. Explain the
+  change in `CHANGELOG.md`. Dropping working support requires a minor version bump while the host crates are 0.x.
 
 ## Validate
 
-Select the new toolchain once for both workspaces. Restore any temporary pin changes after this check.
+For unpublished bindings, run the following from the host root. Use the same prefix on affected checks as described in
+the host `release-lean-rs` skill. The wrapper supplies a temporary registry.
 
 ```sh
-LEAN_SYSROOT=$(scripts/lean-release-prefix.sh "$candidate")
-export LEAN_SYSROOT
-cargo nextest run -p lean-rs-abi -p lean-toolchain -p lean-rs-sys
-cargo nextest run --manifest-path host/Cargo.toml -p lean-rs-host-contract
+python3 -B scripts/with_bindings.py ../lean-rs -- cargo build --locked
 ```
 
-`crates/lean-toolchain/tests/version_window.rs` checks the baked fingerprint and the table.
-`crates/lean-rs-sys/tests/linkage.rs` is the link-time symbol probe. The host contract tests check the required binding
-names and signature hashes. The metadata tests alone neither load `libleanshared` nor prove that a symbol exists.
+Commit the changed fixture sources and lockfile before qualification. Run the checks in `AGENTS.md` with the candidate
+installed. Point any explicit `LEAN_SYSROOT` at the same Elan release. The contract tests check binding names and
+fingerprints. The prerelease run checks the selected shims and the full worker suite.
 
-Commit the changed fixture sources before the worker checks. Follow `AGENTS.md` and run `scripts/prerelease.sh` on the
-new release. It qualifies the worker shims, runs the binding and host suites, and uses `scripts/check_package_docsrs.py`
-to check both native examples and the detached host with the same runtime. That check also calls
-`scripts/package_workspaces.py` to verify the combined packages. Pushes, pull requests and release builds test the one
-release on Ubuntu and macOS. While the window holds one release, `full_matrix: true` selects the same list.
+```sh
+export LEAN_SYSROOT="$prefix"
+cargo nextest run -p lean-rs-host-contract
+scripts/prerelease.sh
+```
 
-For a local sweep, `scripts/test-all-toolchains.sh` takes explicit versions or reads the digest manifest. It runs
-`scripts/prerelease.sh --quick` for each installed release, including the worker qualification and both workspaces. The
-quick run skips ABI fuzzing and the public API diff. Read the skipped list in the summary before reporting coverage. Run
-no concurrent build or clean during either check.
+Keep other builds and cleans out of the checkout during qualification. Confirm the broken-import control, typed
+sessions, remaining worker tests and shipped-template loader checks used the selected release. Run
+`python3 -B scripts/check_package_docsrs.py` on the release sources with published binding dependencies. CI and release
+jobs use those registry dependencies directly.
 
-In the commit message, record the candidate's digest, whether the header changed, the header and inline review, the
-symbol-check result, and the releases and platforms actually tested.
-
-## Drop the old release
-
-A bump drops the old release. Dropping working support is breaking and bumps the minor version while the crates are 0.x;
-correcting a claim that never held is a patch release. Record in `CHANGELOG.md` why the old release left.
-
-## Failures
-
-| Failure | Next step |
-| --- | --- |
-| A new release fails where the current one passes | Reduce the failure; report a regression upstream or leave the release unsupported. |
-| Lake artifact names or initializer symbols changed | Extend the loader or build probe to the new shape, and keep the tests for supported releases. |
-| Header layout or ownership and return conventions changed | Settle the ABI design before you change digests or mirrors. |
+Record the Lean version, binding versions, platform-specific pins and platforms actually tested. A local
+`scripts/test-all-toolchains.sh` sweep defaults to the root pin, skips missing releases and runs quick checks. Only
+report host support for the platforms where the worker qualification passed.

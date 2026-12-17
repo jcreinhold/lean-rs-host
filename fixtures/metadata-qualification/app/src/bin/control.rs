@@ -23,9 +23,10 @@ fn with_direct_shims(
     project: &str,
     check: impl FnOnce(&lean_rs_host::LeanCapabilities<'static, '_>, &Record) -> Result<(), Box<dyn std::error::Error>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use lean_rs::{LeanRuntime, module::LoadedHostArtifacts};
+    use lean_rs::LeanRuntime;
     use lean_rs_host::host::LeanPreparedHostArtifacts;
     use lean_rs_host::{LeanCapabilities, LeanHost};
+    use lean_rs_host_native::module::LoadedHostArtifacts;
     use metadata_qualification::Held;
     use std::sync::Arc;
 
@@ -117,8 +118,8 @@ fn import_finds_transitive_lake_package_oleans() -> Result<(), Box<dyn std::erro
 #[test]
 fn load_shims_only_opens_session_against_user_oleans() -> Result<(), Box<dyn std::error::Error>> {
     use good_shims_assertions::{IMPORTS, KERNEL_SOURCE};
-    use lean_rs::module::HostImportOptions;
     use lean_rs_host::LeanElabOptions;
+    use lean_rs_host_native::module::HostImportOptions;
 
     with_direct_shims("shims_only_session_opens_without_user_dylib", "lean-good", |caps, r| {
         let paths = caps.import_search_paths();
@@ -161,7 +162,7 @@ fn load_shims_only_opens_session_against_user_oleans() -> Result<(), Box<dyn std
 
 #[test]
 fn load_shims_only_succeeds_when_user_shared_facet_does_not_build() -> Result<(), Box<dyn std::error::Error>> {
-    use lean_rs::module::HostImportOptions;
+    use lean_rs_host_native::module::HostImportOptions;
     with_direct_shims(
         "load_shims_only_succeeds_when_user_shared_facet_does_not_build",
         "lean-broken-shared",
@@ -194,9 +195,9 @@ fn load_shims_only_succeeds_when_user_shared_facet_does_not_build() -> Result<()
 
 #[test]
 fn meta_missing_optional_symbol_returns_unsupported() -> Result<(), Box<dyn std::error::Error>> {
-    use lean_rs::module::HostImportOptions;
     use lean_rs_host::LeanElabOptions;
     use lean_rs_host::host::meta::{LeanMetaOptions, MetaCallStatus, infer_type};
+    use lean_rs_host_native::module::HostImportOptions;
 
     with_direct_shims("meta_missing_optional_symbol_returns_unsupported", "lean", |caps, r| {
         let paths = caps.import_search_paths();

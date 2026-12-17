@@ -12,7 +12,7 @@ import tomllib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import call, patch
+from unittest.mock import patch
 
 from scripts import qualify_metadata as qualification
 
@@ -25,7 +25,7 @@ SEAL_SPEC.loader.exec_module(seal)
 
 
 REAL_SPACE = qualification.space
-HOST_CRATE = qualification.SDK / "crates/lean-rs-host/Cargo.toml"
+TEMPLATE_MANIFEST = qualification.SDK / "templates/shipped-lean-crate/Cargo.toml"
 
 
 class MetadataQualificationTest(unittest.TestCase):
@@ -265,9 +265,7 @@ class MetadataQualificationTest(unittest.TestCase):
             self.assertTrue(check)
         command, cwd, env, _ = seen[-1]
         self.assertEqual(cwd, self.sdk)
-        self.assertEqual(
-            command[command.index("--manifest-path") + 1], "host/Cargo.toml"
-        )
+        self.assertNotIn("--manifest-path", command)
         self.assertEqual(
             command[-2:], ["-E", f"test(={qualification.BROKEN_IMPORT_TEST})"]
         )
@@ -307,7 +305,7 @@ class MetadataQualificationTest(unittest.TestCase):
         run.assert_called_once()
 
     def run_typed_selection(
-        self, *, live_pid=False, extra_worker=False, direct_tests=()
+        self, *, live_pid=False, extra_worker=False, direct_tests=(), workspace=False
     ):
         manifest = self.mock_private_package()
         broken = self.fixtures / "broken-import"
@@ -463,6 +461,7 @@ class MetadataQualificationTest(unittest.TestCase):
                     qualification.DARWIN_ARM64_PINS,
                     emit_host_selection=True,
                     run_typed=True,
+                    retain_for_workspace=workspace,
                 )
                 self.assertFalse(typed.exists())
                 self.assertEqual(
@@ -512,7 +511,9 @@ class MetadataQualificationTest(unittest.TestCase):
             self.assertFalse((state / "tmp").exists())
 
     def test_typed_group_reuses_prepared_shims_and_excludes_only_completed_tests(self):
-        seen, output = self.run_typed_selection()
+        seen, output = self.run_typed_selection(workspace=True)
+        note = qualification.shim_package_root() / "workspace-scalar.json"
+        self.assertEqual(json.loads(note.read_bytes()), [5, 6, "fixture-digest"])
         (prepare, prepare_env), (build, build_env), (nextest, run_env) = seen[3:6]
         audited_cases = seen[6:]
         assignments = dict(line.split("=", 1) for line in output.splitlines())
@@ -525,9 +526,7 @@ class MetadataQualificationTest(unittest.TestCase):
         self.assertNotIn("LEAN_RS_TEST_BROKEN_IMPORT", run_env)
         for command, _ in seen:
             if "nextest" in command:
-                self.assertEqual(
-                    command[command.index("--manifest-path") + 1], "host/Cargo.toml"
-                )
+                self.assertNotIn("--manifest-path", command)
         self.assertEqual(nextest.count("-j1"), 1)
         self.assertNotIn("--test-threads", nextest)
         self.assertEqual(nextest[nextest.index("--retries") + 1], "0")
@@ -950,16 +949,54 @@ class MetadataQualificationTest(unittest.TestCase):
         run.assert_called_once()
         self.assertTrue(assets.is_dir())
 
-    def test_private_host_keeps_the_checkout_workspace(self):
-        dst = qualification.shim_package_root() / "crates/lean-rs-host/Cargo.toml"
-        dst.parent.mkdir(parents=True)
-        qualification.copy_host_manifest(HOST_CRATE, dst)
-        original = tomllib.loads(HOST_CRATE.read_text())
-        copied = tomllib.loads(dst.read_text())
-        workspace = copied["package"].pop("workspace")
-        self.assertEqual((dst.parent / workspace).resolve(), self.sdk / "host")
-        original["package"].pop("workspace")
-        self.assertEqual(copied, original)
+    def test_private_template_relocates_host_paths_and_keeps_registry_bindings(self):
+        root = qualification.shim_package_root()
+        relative = Path("templates/shipped-lean-crate/Cargo.toml")
+        source = self.sdk / relative
+        source.parent.mkdir(parents=True)
+        shutil.copyfile(TEMPLATE_MANIFEST, source)
+        original = tomllib.loads(source.read_text())
+        for section in ("dependencies", "build-dependencies", "dev-dependencies"):
+            for name, dep in original[section].items():
+                if isinstance(dep, dict) and "path" in dep:
+                    (self.sdk / "crates" / name).mkdir(parents=True)
+        host = root / "crates/lean-rs-host/Cargo.toml"
+        graph = {"packages": [{"name": "lean-rs-host", "manifest_path": str(host)}]}
+        with patch(
+            "subprocess.check_output",
+            side_effect=[os.fsencode(relative) + b"\0", "host", json.dumps(graph)],
+        ):
+            qualification.prepare_workspace_template(root)
+        copied = tomllib.loads((root / relative).read_text())
+        for section, name in (
+            ("dependencies", "lean-rs"),
+            ("build-dependencies", "lean-toolchain"),
+        ):
+            self.assertIn("version", copied[section][name])
+            self.assertEqual(copied[section][name], original[section][name])
+        for section in ("dependencies", "build-dependencies", "dev-dependencies"):
+            for name, dep in copied[section].items():
+                if isinstance(dep, dict) and "path" in dep:
+                    self.assertEqual(Path(dep["path"]), self.sdk / "crates" / name)
+
+    def select_workspace_scalar(self, root):
+        fixture = self.sdk / "fixtures/lean"
+        fixture.mkdir(mode=0o700, parents=True)
+        image = qualification.scalar_image(fixture)
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"selected scalar")
+        identity = image.stat()
+        pin = [identity.st_dev, identity.st_ino, qualification.digest(image)]
+        (root / "workspace-scalar.json").write_text(json.dumps(pin))
+        return fixture, pin
+
+    def test_workspace_refuses_a_scalar_image_changed_after_typed_tests(self):
+        root = qualification.shim_package_root()
+        root.mkdir(mode=0o700)
+        fixture, _ = self.select_workspace_scalar(root)
+        qualification.scalar_image(fixture).write_bytes(b"changed scalar")
+        with self.assertRaisesRegex(ValueError, "changed a verified"):
+            qualification.workspace_scalar_inputs(root)
 
     def test_workspace_uses_the_named_package_and_removes_it_only_after_success(self):
         root = qualification.shim_package_root()
@@ -1002,7 +1039,11 @@ class MetadataQualificationTest(unittest.TestCase):
                 retain_for_workspace=True,
             )
         self.assertTrue(root.is_dir())
-        env = {"LEAN_RS_TEST_ORDINARY_HOST_SHIMS": selection}
+        fixture, pin = self.select_workspace_scalar(root)
+        env = {
+            "LEAN_RS_TEST_ORDINARY_HOST_SHIMS": selection,
+            "LEAN_RS_PROFILE_FIXTURE_SHA256": "stale",
+        }
         with (
             patch.dict(os.environ, env),
             patch.object(qualification, "STATE_LOCK", root.parent / ".ordinary.lock"),
@@ -1033,43 +1074,38 @@ class MetadataQualificationTest(unittest.TestCase):
             expression = "not (package(=lean-rs-worker-child) & binary(=typed_session))"
             qualification.workspace_tests(expression)
             prepare.assert_called_once_with(root)
-            options = {
-                "cwd": self.sdk,
-                "env": {**os.environ, "LEAN_RS_TEST_PRIVATE_SHIPPED_TEMPLATE": "1"},
-                "check": False,
-            }
             nextest = ["cargo", "nextest", "run", "--workspace", "--profile", "ci"]
-            host = [*nextest, "--manifest-path", "host/Cargo.toml", "-E", expression]
-            self.assertEqual(
-                run.call_args_list,
-                [call(nextest, **options), call(host, **options)],
+            run.assert_called_once_with(
+                [*nextest, "-E", expression],
+                cwd=self.sdk,
+                env={
+                    **os.environ,
+                    "LEAN_RS_TEST_SCALAR_PRIVATE_JOB": "1",
+                    "LEAN_RS_TEST_SCALAR_FIXTURE": json.dumps([str(fixture), *pin[:2]]),
+                    "LEAN_RS_PROFILE_FIXTURE_SHA256": pin[2],
+                    "LEAN_RS_TEST_PRIVATE_SHIPPED_TEMPLATE": "1",
+                },
+                check=False,
             )
         self.assertFalse(root.exists())
 
-    def test_either_workspace_failure_retains_the_package(self):
+    def test_workspace_failure_retains_the_package(self):
         root = qualification.shim_package_root()
         root.mkdir(mode=0o700)
-        marker = root / "workspace-running"
-        for codes in ([1], [0, 1]):
-            results = [SimpleNamespace(returncode=c) for c in codes]
-            with (
-                self.subTest(codes=codes),
-                patch.dict(os.environ, {"LEAN_RS_TEST_ORDINARY_HOST_SHIMS": "{}"}),
-                patch.object(
-                    qualification, "STATE_LOCK", root.parent / ".ordinary.lock"
-                ),
-                patch.object(qualification, "prepare_workspace_template"),
-                patch.object(
-                    qualification, "checked_package_owner", return_value=root.stat()
-                ) as check,
-                patch("subprocess.run", side_effect=results),
-                self.assertRaises(SystemExit) as failure,
-            ):
-                qualification.workspace_tests("all()")
-            self.assertEqual(failure.exception.code, 1)
-            self.assertEqual(check.call_count, len(codes))
-            self.assertTrue(marker.is_dir())
-            marker.rmdir()
+        self.select_workspace_scalar(root)
+        with (
+            patch.dict(os.environ, {"LEAN_RS_TEST_ORDINARY_HOST_SHIMS": "{}"}),
+            patch.object(qualification, "STATE_LOCK", root.parent / ".ordinary.lock"),
+            patch.object(qualification, "prepare_workspace_template"),
+            patch.object(
+                qualification, "checked_package_owner", return_value=root.stat()
+            ),
+            patch("subprocess.run", return_value=SimpleNamespace(returncode=1)),
+            self.assertRaises(SystemExit) as failure,
+        ):
+            qualification.workspace_tests("all()")
+        self.assertEqual(failure.exception.code, 1)
+        self.assertTrue((root / "workspace-running").is_dir())
 
     def test_focused_interop_consumes_the_verified_handoff_only_once(self):
         root = qualification.shim_package_root()

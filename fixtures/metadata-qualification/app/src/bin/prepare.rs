@@ -59,7 +59,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("deployment state is outside the ordinary metadata target".into());
     }
     let sysroot = PathBuf::from(env::var_os("LEAN_SYSROOT").ok_or("missing sysroot")?).canonicalize()?;
-    let generated_output_key = lean_toolchain::generated_output_key_for_sysroot(&sysroot)?
+    let version = lean_toolchain::checked_sysroot_version(&sysroot)?;
+    let generated_output_key = lean_rs_host_contract::shim_output_key(&version)
         .ok_or("installed Lean release does not use a generated-output slot")?;
     if scalar {
         return prepare_scalar(app, &state, &sysroot, generated_output_key);
@@ -159,7 +160,7 @@ fn prepare_optional_whnf_shims(
         .generated_output_key(key);
     // Keep the real call shape. The checked loader must reach MissingSymbol,
     // not the fatal MissingSignatureMetadata branch.
-    for signature in lean_toolchain::host_shim_abi::compiled_host_binding_signatures().into_values() {
+    for signature in lean_rs_host_contract::host_shim_abi::compiled_host_binding_signatures().into_values() {
         builder = builder.export_signature(signature);
     }
     let built = builder.build_quiet()?;

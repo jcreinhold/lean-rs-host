@@ -5,7 +5,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 name = "shipped-lean-crate"
 publish = false
-repository = "https://github.com/jcreinhold/lean-rs"
+repository = "https://github.com/jcreinhold/lean-rs-host"
 version = "0.1.0"
 
 include = [
@@ -22,13 +22,13 @@ include = [
 [workspace]
 
 [dependencies]
+lean-rs = { default-features = false, version = "0.17.0" }
 lean-rs-host = { path = "../../crates/lean-rs-host" }
-serde = { version = "1", features = ["derive"] }
-sha2 = "0.11"
-
-lean-rs = { path = "../../crates/lean-rs" }
+lean-rs-host-native = { path = "../../crates/lean-rs-host-native" }
 lean-rs-worker-child = { path = "../../crates/lean-rs-worker-child" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 tempfile = "3.27"
 
 [dev-dependencies]
@@ -36,11 +36,10 @@ lean-rs-worker-parent = { path = "../../crates/lean-rs-worker-parent" }
 
 [build-dependencies]
 lean-rs-host-contract = { path = "../../crates/lean-rs-host-contract" }
+lean-toolchain = { default-features = false, version = "0.17.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-
-lean-toolchain = { default-features = false, path = "../../crates/lean-toolchain" }
 
 [[bin]]
 name = "shipped-lean-crate"

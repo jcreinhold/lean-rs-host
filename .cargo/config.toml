@@ -13,9 +13,6 @@ debug = true
 inherits = "dev"
 
 [build]
-# Share artifacts when selecting either manifest from this checkout.
-target-dir = "target"
-
 # Keep cargo itself from multiplying rustc/link jobs while Lean-linked tests
 # are also spawning child worker processes.
 jobs = 1

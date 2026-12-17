@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the published `lean-rs` workspace crates are recorded here. The format follows
+All notable changes to the published `lean-rs-host` workspace crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); each crate version is governed by Cargo's `0.x` semver. Items
 inside `pub(crate)` modules are not part of the public API and are excluded from this log.
 
@@ -9,30 +9,17 @@ current release supports. `.claude/skills/release-lean-rs/SKILL.md` describes ho
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- Generate typed Rust calls from a built Lean capability. The standalone Cargo example exercises checked binding and the
-  Lake example generates native entry adapters for owned unary calls returning Lean `IO`.
-- `lean-rs-host-contract` owns the link-free prover shim table, fingerprints and limits. Default `host-compat` features
-  preserve the existing imports. Direct bindings can disable them and explicitly skip callback discovery.
-- `lean-rs-sys` exposes Lean 4.37's `lean_inc_ref_huge_n` for increments above the inline limit.
+- The 0.17 host and workers have their own repository and consume released Rust/Lean binding crates. Earlier releases
+  below record the history of the combined project.
+- `lean-rs-host-native` owns attested host imports, worker contracts and declaration lookup. Sessions reject environments
+  from another import receipt. `lean-rs-host-contract` owns the link-free shim table, fingerprints and limits.
 
 ### Fixed
 
-- The reference-count helpers now honor Lean 4.37's frozen counts and avoid writes to read-only literals.
-- Host snapshots retain their libraries before the first initializer runs, including when initialization fails.
-- The worker now sets its memory limit once before Lean starts. A later attempt to change the limit fails.
-
-### Changed
-
-- The binding and host now have separate Cargo workspaces and lockfiles. Select `--manifest-path host/Cargo.toml` for
-  host and worker commands. Crate paths and default compatibility features are unchanged.
-- The public `lean-rs` crate and `lean-rs-host-native` share `lean-rs-runtime`. The native crate owns the attested host
-  and worker operations. Default imports in `lean_rs::host_bridge` and `lean_rs::module` retain their types. Session
-  declaration lookup rejects an environment from another import receipt.
-- Build scripts now report the selected Lean prefix and docs.rs mode in verbose output. Missing toolchain and platform
-  warnings remain visible in normal builds.
-- Removed unused dependencies from the worker parent and the SDK's test suite.
+- Host snapshots retain libraries before the first initializer runs, including when initialization fails.
+- The worker sets its memory limit once before Lean starts. A later attempt to change the limit fails.
 
 ## [0.16.0]
 

@@ -13,7 +13,6 @@ use crate::report_schema::{
 };
 use crate::report_writer::write_report;
 
-const HOST_MANIFEST: &str = "host/Cargo.toml";
 const LOCAL_RSS_CAP_KIB: u64 = 1_572_864;
 const WORKER_POLICY_WIDEN_THRESHOLD_KIB: u64 = LOCAL_RSS_CAP_KIB * 70 / 100;
 
@@ -60,8 +59,6 @@ pub fn collect(mode: BaselineMode) -> Result<(PathBuf, PathBuf), Box<dyn Error>>
         "cargo",
         &[
             "bench",
-            "--manifest-path",
-            HOST_MANIFEST,
             "-p",
             "lean-rs-host",
             "--bench",
@@ -107,8 +104,6 @@ fn build_profiling_binaries() -> Result<(), Box<dyn Error>> {
         )
         .args([
             "build",
-            "--manifest-path",
-            HOST_MANIFEST,
             "--profile",
             "profiling",
             "-p",

@@ -1,4 +1,4 @@
-use lean_rs::module::{TrustedWorkerCapability, WorkerExportContract};
+use lean_rs_host_native::module::{TrustedWorkerCapability, WorkerExportContract};
 use std::fs;
 
 const SYMBOL: &str = "ship_lean_demo_add";

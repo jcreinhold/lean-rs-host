@@ -50,7 +50,7 @@ def check_default(workflow: str, expected: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workflow", type=Path)
-    parser.add_argument("head", help="head version from SUPPORTED_TOOLCHAINS")
+    parser.add_argument("head", help="release version in the root lean-toolchain file")
     args = parser.parse_args()
     try:
         check_default(args.workflow.read_text(encoding="utf-8"), args.head)

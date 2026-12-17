@@ -11,7 +11,7 @@ lean-rs-worker-parent        (this crate; no Lean link)
 └── lean-toolchain           (manifest checks, capability descriptors)
 ```
 
-The supported Lean releases are in the [version matrix](https://github.com/jcreinhold/lean-rs#version-matrix).
+The supported Lean releases are in the [version matrix](https://github.com/jcreinhold/lean-rs-host#version-matrix).
 
 ## License
 

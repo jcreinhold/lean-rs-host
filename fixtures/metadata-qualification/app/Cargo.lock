@@ -101,22 +101,25 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
 name = "lean-rs"
-version = "0.16.0"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2c640c0e75fe1ccce3c13f0be73ed9aeb8ad82ea0ce2111b66750a79cc84ddd"
 dependencies = [
- "lean-rs-host-native",
  "lean-rs-runtime",
 ]
 
 [[package]]
 name = "lean-rs-abi"
-version = "0.16.0"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d6225310843a2d4e31945990d48486fb251e9ece3d0ffdf133c70d2e132304ae"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "lean-rs-host"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "lean-rs",
  "lean-rs-host-contract",
@@ -129,7 +132,7 @@ dependencies = [
 
 [[package]]
 name = "lean-rs-host-contract"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "lean-rs-abi",
  "serde_json",
@@ -138,7 +141,7 @@ dependencies = [
 
 [[package]]
 name = "lean-rs-host-native"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "lean-rs-host-contract",
  "lean-rs-runtime",
@@ -148,7 +151,9 @@ dependencies = [
 
 [[package]]
 name = "lean-rs-runtime"
-version = "0.16.0"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ff9f8e927c1825663469dae31157c6ea5cc7c1e00c26b68d832422e23e2c98a"
 dependencies = [
  "lean-rs-sys",
  "lean-toolchain",
@@ -160,7 +165,9 @@ dependencies = [
 
 [[package]]
 name = "lean-rs-sys"
-version = "0.16.0"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b47b291078b01e2dbe58305acabc8075e40375673bf30974a7065cf29af2a1e"
 dependencies = [
  "cc",
  "lean-rs-abi",
@@ -169,7 +176,7 @@ dependencies = [
 
 [[package]]
 name = "lean-rs-worker-child"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "lean-rs",
  "lean-rs-host",
@@ -185,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "lean-rs-worker-protocol"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "lean-rs-host-contract",
  "lean-toolchain",
@@ -195,10 +202,11 @@ dependencies = [
 
 [[package]]
 name = "lean-toolchain"
-version = "0.16.0"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34571341fcfceb02211417891bd3df1840e0df8580dab72dc463d5f823b99c0a"
 dependencies = [
  "lean-rs-abi",
- "lean-rs-host-contract",
  "libc",
  "rustix",
  "serde",
@@ -246,6 +254,7 @@ version = "0.1.0"
 dependencies = [
  "lean-rs",
  "lean-rs-host",
+ "lean-rs-host-contract",
  "lean-rs-host-native",
  "lean-rs-worker-child",
  "lean-rs-worker-protocol",

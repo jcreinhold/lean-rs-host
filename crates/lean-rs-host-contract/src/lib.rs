@@ -27,3 +27,9 @@ pub const LEAN_DIAGNOSTIC_BYTE_LIMIT_MAX: usize = 1024 * 1024;
 pub fn shim_output_key(version: &str) -> Option<&'static str> {
     (version == "4.37.0").then_some("lean-4.37.0")
 }
+
+#[test]
+fn shim_output_directories_follow_the_lean_version() {
+    assert_eq!(shim_output_key("4.37.0"), Some("lean-4.37.0"));
+    assert_eq!(shim_output_key("4.36.0"), None);
+}

@@ -1,9 +1,9 @@
 # lean-rs-host
 
-Lean's standard services in one Rust process, on top of [`lean-rs`](https://docs.rs/lean-rs): imports, sessions,
-elaboration with typed diagnostics, kernel checks with evidence, declaration and module queries, and bounded `MetaM`
-services under `lean_rs_host::meta`. The crate bundles its host and interop shim packages and has Lake build them when
-first needed, so a Lake project declares only its own library.
+Use Lean in one Rust process through the [`lean-rs` bindings](https://docs.rs/lean-rs). A session can elaborate terms,
+check proofs in the kernel, query declarations and modules, and run bounded `MetaM` services under `lean_rs_host::meta`.
+The crate bundles its host and interop shims. Lake builds them when first needed, so your project declares only its
+own library.
 
 ```text
 LeanHost                opened once per Lean runtime
@@ -13,7 +13,7 @@ LeanHost                opened once per Lean runtime
 
 [`lean-rs-worker-child`](https://docs.rs/lean-rs-worker-child) runs these services in a worker process.
 
-The supported Lean releases are in the [version matrix](https://github.com/jcreinhold/lean-rs#version-matrix).
+The supported Lean releases are in the [version matrix](https://github.com/jcreinhold/lean-rs-host#version-matrix).
 
 ## License
 

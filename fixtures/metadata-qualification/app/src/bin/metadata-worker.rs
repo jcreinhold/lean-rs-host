@@ -1,7 +1,11 @@
 #[path = "../interop_cases.rs"]
 mod interop_cases;
 
-use lean_rs::host_bridge::{
+use lean_rs::module::{LeanLibrary, LeanModuleInitializer};
+use lean_rs::{LeanResult, LeanRuntime};
+use lean_rs_host::host::LeanPreparedHostArtifacts;
+use lean_rs_host_contract::{LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT, LEAN_HEARTBEAT_LIMIT_DEFAULT};
+use lean_rs_host_native::host_bridge::{
     HostCachedModuleBatch, HostModuleBatch, HostModuleQuery, HostSourceOptions, TrustedHostKernelRequest,
     TrustedHostTerm, TrustedModuleSource,
     module_requests::{
@@ -10,12 +14,11 @@ use lean_rs::host_bridge::{
         ProofPositionSelector, SorryPolicy,
     },
 };
-use lean_rs::module::{
-    AuthorizedWorkerSnapshot, HostImportOptions, LeanLibrary, LeanModuleInitializer, LoadedHostArtifacts,
-    TrustedHostCapability, TrustedHostImports, WorkerExportContract,
+use lean_rs_host_native::module::{
+    AuthorizedWorkerSnapshot, HostImportOptions, LoadedHostArtifacts, TrustedHostCapability, TrustedHostImports,
+    WorkerExportContract,
 };
-use lean_rs::{LeanResult, LeanRuntime};
-use lean_rs_host::host::LeanPreparedHostArtifacts;
+use lean_rs_host_native::support::host_internal;
 use lean_rs_worker_child::{WorkerAuthority, WorkerManifestRead, WorkerSourceContext};
 use std::path::Path;
 
@@ -58,7 +61,7 @@ impl MetadataApp {
                     })
             })
             .as_ref()
-            .map_err(|message| lean_rs::error::host_internal(message.clone()))
+            .map_err(|message| host_internal(message.clone()))
     }
 
     fn ordinary_verification_record(
@@ -82,8 +85,8 @@ impl MetadataApp {
             )
             || *session.imports.options() != HostImportOptions::default()
             || !options.namespace.is_empty()
-            || options.heartbeats != lean_toolchain::LEAN_HEARTBEAT_LIMIT_DEFAULT
-            || options.diagnostic_bytes != lean_toolchain::LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
+            || options.heartbeats != LEAN_HEARTBEAT_LIMIT_DEFAULT
+            || options.diagnostic_bytes != LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
             || options.options_json != "{}"
         {
             return Err(denied());
@@ -118,7 +121,7 @@ impl MetadataApp {
     }
 }
 fn denied() -> lean_rs::LeanError {
-    lean_rs::error::host_internal("operation outside this metadata application")
+    host_internal("operation outside this metadata application")
 }
 fn broken_import_profile() -> bool {
     option_env!("LEAN_RS_METADATA_BROKEN_IMPORT") == Some("1")
@@ -127,7 +130,7 @@ fn ioerr(e: std::io::Error) -> lean_rs::LeanError {
     if !broken_import_profile() {
         audit(&format!("refused {e}"));
     }
-    lean_rs::error::host_internal(e.to_string())
+    host_internal(e.to_string())
 }
 fn matches_fixed_proof(file: &str, request: &ProofAttemptRequest) -> bool {
     use ProofPositionSelector::{Default as First, Entry, Index};
@@ -621,8 +624,8 @@ impl WorkerAuthority for MetadataApp {
             || *session.imports.options() != HostImportOptions::default()
             || !options.namespace.is_empty()
             || options.file != "<elaborate>"
-            || options.heartbeats != lean_toolchain::LEAN_HEARTBEAT_LIMIT_DEFAULT
-            || options.diagnostic_bytes != lean_toolchain::LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
+            || options.heartbeats != LEAN_HEARTBEAT_LIMIT_DEFAULT
+            || options.diagnostic_bytes != LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
             || options.options_json != "{}"
         {
             return Err(denied());
@@ -665,8 +668,8 @@ impl WorkerAuthority for MetadataApp {
             || *session.imports.options() != HostImportOptions::default()
             || !options.namespace.is_empty()
             || options.file != "<elaborate>"
-            || options.heartbeats != lean_toolchain::LEAN_HEARTBEAT_LIMIT_DEFAULT
-            || options.diagnostic_bytes != lean_toolchain::LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
+            || options.heartbeats != LEAN_HEARTBEAT_LIMIT_DEFAULT
+            || options.diagnostic_bytes != LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
             || options.options_json != "{}"
         {
             return Err(denied());
@@ -740,8 +743,8 @@ impl WorkerAuthority for MetadataApp {
             )
             || *session.imports.options() != HostImportOptions::default()
             || !options.namespace.is_empty()
-            || options.heartbeats != lean_toolchain::LEAN_HEARTBEAT_LIMIT_DEFAULT
-            || options.diagnostic_bytes != lean_toolchain::LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
+            || options.heartbeats != LEAN_HEARTBEAT_LIMIT_DEFAULT
+            || options.diagnostic_bytes != LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
             || options.options_json != "{}"
         {
             return Err(denied());
@@ -782,8 +785,8 @@ impl WorkerAuthority for MetadataApp {
             || d.interop
             || !options.namespace.is_empty()
             || options.options_json != "{}"
-            || options.heartbeats != lean_toolchain::LEAN_HEARTBEAT_LIMIT_DEFAULT
-            || options.diagnostic_bytes != lean_toolchain::LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
+            || options.heartbeats != LEAN_HEARTBEAT_LIMIT_DEFAULT
+            || options.diagnostic_bytes != LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
             || *session.imports.options() != HostImportOptions::default()
         {
             return Err(denied());
@@ -857,8 +860,8 @@ impl WorkerAuthority for MetadataApp {
             )
             || *session.imports.options() != HostImportOptions::default()
             || !options.namespace.is_empty()
-            || options.heartbeats != lean_toolchain::LEAN_HEARTBEAT_LIMIT_DEFAULT
-            || options.diagnostic_bytes != lean_toolchain::LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
+            || options.heartbeats != LEAN_HEARTBEAT_LIMIT_DEFAULT
+            || options.diagnostic_bytes != LEAN_DIAGNOSTIC_BYTE_LIMIT_DEFAULT
             || options.options_json != "{}"
             || !matches_fixed_proof(&options.file, &request)
         {

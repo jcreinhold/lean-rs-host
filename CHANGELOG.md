@@ -9,10 +9,14 @@ current release supports. `.claude/skills/release-lean-rs/SKILL.md` describes ho
 
 ## [Unreleased]
 
+## [0.17.0]
+
 ### Changed
 
 - The 0.17 host and workers have their own repository and consume released Rust/Lean binding crates. Earlier releases
   below record the history of the combined project.
+- Upgrade all Lean-linked crates together. The [migration table](https://github.com/jcreinhold/lean-rs/blob/v0.17.0/README.md#upgrading-from-016)
+  lists the new imports for applications that used the binding's host re-exports.
 - `lean-rs-host-native` owns attested host imports, worker contracts and declaration lookup. Sessions reject environments
   from another import receipt. `lean-rs-host-contract` owns the link-free shim table, fingerprints and limits.
 

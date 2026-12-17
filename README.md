@@ -46,8 +46,13 @@ the repository root. Normal builds, CI and releases use versioned binding crates
 cargo build --locked
 ```
 
-The host needs the 0.17 binding crates. Before publication, use a matching `lean-rs` checkout to supply a temporary
-registry for one command. The helper checks that both repositories bundle the same interop shims.
+The 0.17 host uses the [0.17 binding release](https://github.com/jcreinhold/lean-rs/releases/tag/v0.17.0).
+For applications upgrading from 0.16, see the [import changes](https://github.com/jcreinhold/lean-rs/blob/v0.17.0/README.md#upgrading-from-016).
+
+### Testing a binding candidate
+
+For a joint release rehearsal, a matching `lean-rs` checkout can supply a temporary registry for one command.
+The helper checks that the bundled interop shims match. The lockfiles must match the candidate archive checksums.
 
 ```sh
 python3 -B scripts/with_bindings.py ../lean-rs -- cargo build --locked

@@ -28,7 +28,7 @@ The application approves the native images, import paths, modules and source tha
 
 ## Building and checking the host
 
-The workspace, fixture and shipped template use registry dependencies on the 0.17 bindings. CI and releases use
+The workspace, fixture and shipped template use registry dependencies on the 0.18 bindings. CI and releases use
 published versions. To try unpublished bindings locally, run the following from the host repository root.
 
 ```sh

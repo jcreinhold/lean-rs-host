@@ -9,6 +9,13 @@ current release supports. `.claude/skills/release-lean-rs/SKILL.md` describes ho
 
 ## [Unreleased]
 
+## [0.18.0]
+
+### Changed
+
+- The host and workers now use the 0.18 Rust/Lean bindings. Applications that depend directly on the bindings
+  should upgrade them with the host and workers. The Lean toolchain and worker protocol are unchanged.
+
 ## [0.17.0]
 
 ### Changed

@@ -325,7 +325,7 @@ error[E0277]: `(dyn FnOnce() + 'static)` cannot be sent between threads safely
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `(dyn FnOnce() + 'static)` cannot be sent between threads safely
    |
    = help: the trait `Send` is not implemented for `(dyn FnOnce() + 'static)`
-   = note: required for `std::ptr::Unique<(dyn FnOnce() + 'static)>` to implement `Send`
+   = note: required for `boxed::BoxRaw<(dyn FnOnce() + 'static)>` to implement `Send`
 note: required because it appears within the type `Box<(dyn FnOnce() + 'static)>`
   --> $RUST/alloc/src/boxed.rs
    |
@@ -477,7 +477,7 @@ error[E0277]: `(dyn FnOnce() + 'static)` cannot be shared between threads safely
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `(dyn FnOnce() + 'static)` cannot be shared between threads safely
    |
    = help: the trait `Sync` is not implemented for `(dyn FnOnce() + 'static)`
-   = note: required for `std::ptr::Unique<(dyn FnOnce() + 'static)>` to implement `Sync`
+   = note: required for `boxed::BoxRaw<(dyn FnOnce() + 'static)>` to implement `Sync`
 note: required because it appears within the type `Box<(dyn FnOnce() + 'static)>`
   --> $RUST/alloc/src/boxed.rs
    |
@@ -764,7 +764,7 @@ error[E0277]: `(dyn FnOnce() + 'static)` cannot be shared between threads safely
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `(dyn FnOnce() + 'static)` cannot be shared between threads safely
    |
    = help: the trait `Sync` is not implemented for `(dyn FnOnce() + 'static)`
-   = note: required for `std::ptr::Unique<(dyn FnOnce() + 'static)>` to implement `Sync`
+   = note: required for `boxed::BoxRaw<(dyn FnOnce() + 'static)>` to implement `Sync`
 note: required because it appears within the type `Box<(dyn FnOnce() + 'static)>`
   --> $RUST/alloc/src/boxed.rs
    |
@@ -1051,7 +1051,7 @@ error[E0277]: `(dyn FnOnce() + 'static)` cannot be shared between threads safely
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `(dyn FnOnce() + 'static)` cannot be shared between threads safely
    |
    = help: the trait `Sync` is not implemented for `(dyn FnOnce() + 'static)`
-   = note: required for `std::ptr::Unique<(dyn FnOnce() + 'static)>` to implement `Sync`
+   = note: required for `boxed::BoxRaw<(dyn FnOnce() + 'static)>` to implement `Sync`
 note: required because it appears within the type `Box<(dyn FnOnce() + 'static)>`
   --> $RUST/alloc/src/boxed.rs
    |

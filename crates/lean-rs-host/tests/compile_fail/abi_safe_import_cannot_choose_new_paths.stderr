@@ -14,6 +14,8 @@ note: expected `&TrustedHostImports<'_, '_>`, found `Vec<String>`
 note: method defined here
  --> $WORKSPACE/crates/lean-rs-host-native/src/host_bridge.rs
   |
+  | impl<'lean, 'cap> HostShimBindings<'lean, 'cap> {
+...
   |     pub fn session_import(&self, scope: &TrustedHostImports<'lean, '_>) -> LeanResult<HostEnvironment<'lean>> {
   |            ^^^^^^^^^^^^^^
 help: remove the extra argument

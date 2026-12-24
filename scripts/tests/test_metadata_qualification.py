@@ -1415,6 +1415,26 @@ class MetadataQualificationTest(unittest.TestCase):
         self.launch.assert_not_called()
 
 
+class ShimExportTest(unittest.TestCase):
+    def test_pin_allows_metadata_but_requires_one_matching_export(self):
+        row = {
+            "symbol": "lean_rs_host_name_to_string",
+            "declaration": "LeanRsFixture.Environment.nameToString",
+            "lean_type": "Lean.Name → String",
+        }
+        seal.check_shim_export([row])
+        seal.check_shim_export([dict(row, binding={"version": 1})])
+        for rows in (
+            [],
+            [row, row],
+            [dict(row, symbol="other")],
+            [dict(row, declaration="other")],
+            [dict(row, lean_type="String → String")],
+        ):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                seal.check_shim_export(rows)
+
+
 class NativeImageInspectionTest(unittest.TestCase):
     def test_platform_native_names_preserve_macos_and_select_elf(self):
         self.assertEqual(seal.native_name("app", "Darwin"), "libapp.dylib")

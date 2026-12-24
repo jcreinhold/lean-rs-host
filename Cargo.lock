@@ -310,18 +310,18 @@ checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
 
 [[package]]
 name = "lean-rs"
-version = "0.19.0"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8043cb636bb807698aca212d30dbb7b0acf09fd65a322f98e7119e26af2d90c"
+checksum = "2f6cecbf6af277458c4db11c2e2e0adbd72f4f496cdb148ce8e511266e0fd7f8"
 dependencies = [
  "lean-rs-runtime",
 ]
 
 [[package]]
 name = "lean-rs-abi"
-version = "0.19.0"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "195a491e436b28fa58c53da862e8fd454b01ce920fd4bf0947f53f8ed4041ffa"
+checksum = "c545860ea332462e0900e05baa6a869cf49fe6760783aece2b71096422d4a9bd"
 dependencies = [
  "serde_json",
 ]
@@ -373,9 +373,9 @@ dependencies = [
 
 [[package]]
 name = "lean-rs-runtime"
-version = "0.19.0"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97e941b69c5fd76d6f2aca04c62bdb427e60d4eaf3fab80edd8fc1f2f9d91f7c"
+checksum = "d4353cb269aeea9a585ad9690b839c58a41bc880c1fc6ff321860b2e9543a2d7"
 dependencies = [
  "lean-rs-sys",
  "lean-toolchain",
@@ -388,9 +388,9 @@ dependencies = [
 
 [[package]]
 name = "lean-rs-sys"
-version = "0.19.0"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62608a51b09f714fa3b2bde8b07a833e1497a0f831142b28da903c5b0b6a2393"
+checksum = "629cdfa82d1149545fd56a090c0b523c3724948697ac841b57db7a0172dae867"
 dependencies = [
  "cc",
  "lean-rs-abi",
@@ -440,9 +440,9 @@ dependencies = [
 
 [[package]]
 name = "lean-toolchain"
-version = "0.19.0"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b794ba94aacb291c6e01cabeb0fa395dcc589daa2b7756a8f00fed04e0debb9f"
+checksum = "fc9020c8ce498b7b5471ccd704be540bb371f263458ffd5dc420cb1c856ac468"
 dependencies = [
  "lean-rs-abi",
  "libc",

@@ -28,8 +28,10 @@ The application approves the native images, import paths, modules and source tha
 
 ## Building and checking the host
 
-The workspace, fixture and shipped template use registry dependencies on the 0.19 bindings. CI and releases use
-published versions. To try unpublished bindings locally, run the following from the host repository root.
+The workspace, fixture and shipped template use registry dependencies on the 0.19 bindings, starting at 0.19.1.
+That version writes compact JSON so the full shim snapshot fits the 64 KiB launch record checked by
+`scripts/qualify_metadata.py`. CI and releases use published versions.
+To try unpublished bindings locally, run the following from the host repository root.
 
 ```sh
 python3 -B scripts/with_bindings.py ../lean-rs -- cargo build --workspace --locked
@@ -45,7 +47,8 @@ The [qualifier](../scripts/qualify_metadata.py) runs the protected cases first. 
 selection to one nextest run for the rest of the workspace, excluding only completed cases. The ordinary host
 tests use the scalar fixture identity and digest from the typed run. The
 [qualifier tests](../scripts/tests/test_metadata_qualification.py) check that relocating the template preserves
-registry dependencies and that a failed run retains its package.
+registry dependencies and that a failed run retains its package. `ShimExportTest` checks that sealing requires
+one matching shim symbol, declaration and Lean type while allowing additional binding metadata.
 
 ## Invariants
 

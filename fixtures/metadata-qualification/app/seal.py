@@ -162,6 +162,19 @@ def check_native_image(path, symbols, release_lib, system=None):
         elf_dynamic(path, release_lib)
 
 
+def check_shim_export(rows):
+    # The SDK owns the generator metadata. The fixture pins the native
+    # symbol to one Lean declaration and type.
+    symbol = "lean_rs_host_name_to_string"
+    matches = [
+        (row.get("declaration"), row.get("lean_type"))
+        for row in rows
+        if row["symbol"] == symbol
+    ]
+    if matches != [("LeanRsFixture.Environment.nameToString", "Lean.Name → String")]:
+        raise ValueError(f"expected a unique matching export for {symbol}, got {matches}")
+
+
 def main():
     a = Path(__file__).resolve().parent
     sdk = a.parents[2]
@@ -356,11 +369,7 @@ def main():
         if not (interop and manifest == "consumer"):
             assert v["primary_dylib_sha256"] == file_sha256(i)
         if manifest == "shim":
-            assert {
-                "symbol": "lean_rs_host_name_to_string",
-                "declaration": "LeanRsFixture.Environment.nameToString",
-                "lean_type": "Lean.Name → String",
-            } in v["export_types"]
+            check_shim_export(v["export_types"])
         assert (
             (scalar and manifest == "consumer" and v["build_toolchain"] is None)
             or v["build_toolchain"]["sysroot"] == str(release)

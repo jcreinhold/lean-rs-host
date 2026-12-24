@@ -46,7 +46,7 @@ the repository root. Normal builds, CI and releases use versioned binding crates
 cargo build --locked
 ```
 
-The 0.19 host uses the [0.19 binding release](https://github.com/jcreinhold/lean-rs/releases/tag/v0.19.0).
+The 0.19 host uses the [0.19.1 binding release](https://github.com/jcreinhold/lean-rs/releases/tag/v0.19.1).
 Upgrade the host, workers and any direct binding dependencies together so that Cargo selects one Lean runtime.
 For applications upgrading from 0.16, see the [import changes](https://github.com/jcreinhold/lean-rs/blob/v0.17.0/README.md#upgrading-from-016).
 

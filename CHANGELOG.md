@@ -11,7 +11,8 @@ current release supports. `.claude/skills/release-lean-rs/SKILL.md` describes ho
 
 ### Changed
 
-- The host and workers use the [0.19 binding release](https://github.com/jcreinhold/lean-rs/releases/tag/v0.19.0).
+- The host and workers use the [0.19.1 binding release](https://github.com/jcreinhold/lean-rs/releases/tag/v0.19.1).
+  Its compact shim manifest fits the existing 64 KiB worker launch limit.
   Upgrade direct binding dependencies together with the host and workers so that Cargo selects one Lean runtime.
   The Lean toolchain and worker protocol are unchanged.
 

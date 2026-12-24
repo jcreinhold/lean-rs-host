@@ -22,7 +22,7 @@ include = [
 [workspace]
 
 [dependencies]
-lean-rs = { default-features = false, version = "0.19.0" }
+lean-rs = { default-features = false, version = "0.19.1" }
 lean-rs-host = { path = "../../crates/lean-rs-host" }
 lean-rs-host-native = { path = "../../crates/lean-rs-host-native" }
 lean-rs-worker-child = { path = "../../crates/lean-rs-worker-child" }
@@ -36,7 +36,7 @@ lean-rs-worker-parent = { path = "../../crates/lean-rs-worker-parent" }
 
 [build-dependencies]
 lean-rs-host-contract = { path = "../../crates/lean-rs-host-contract" }
-lean-toolchain = { default-features = false, version = "0.19.0" }
+lean-toolchain = { default-features = false, version = "0.19.1" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
